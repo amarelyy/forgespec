@@ -41,7 +41,7 @@ export async function testApp() {
   let n = 0;
   const signup = async (name = 'User') => {
     const email = `${name.toLowerCase()}${++n}@example.com`;
-    const res = await api.post('/api/v1/auth/register').send({ email, name, password: 'password123' });
+    const res = await api.post('/api/v1/auth/register').send({ email, name, password: 'Password123' });
     if (res.status !== 201) throw new Error(`register failed: ${JSON.stringify(res.body)}`);
     return { email, token: res.body.access_token as string, refresh: res.body.refresh_token as string, id: res.body.user.id as string };
   };

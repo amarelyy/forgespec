@@ -18,7 +18,7 @@ describe('ForgeSpec API: user stories end to end', () => {
     expect(bad.body.error.message).toBe('Invalid email or password');
 
     const u = await signup('Ana');
-    const dup = await api.post('/api/v1/auth/register').send({ email: u.email, name: 'Ana', password: 'password123' });
+    const dup = await api.post('/api/v1/auth/register').send({ email: u.email, name: 'Ana', password: 'Password123' });
     expect(dup.status).toBe(409);
     expect((await as(u.token).get('/projects')).body.projects).toEqual([]);
 

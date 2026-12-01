@@ -3,15 +3,14 @@ import { z } from 'zod';
 import { AppContext } from '../../context';
 import { parse } from '../../lib/validate';
 import { requireAuth, userId } from '../../middleware/auth';
+import { newPassword, signUpEmail } from './credentials';
 import { getProfile, login, logout, refresh, register, updateProfile } from './service';
-
-const password = z.string().min(8, 'at least 8 characters').max(128);
 
 export function authRoutes(ctx: AppContext) {
   const r = Router();
 
   r.post('/auth/register', async (req, res) => {
-    const input = parse(z.object({ email: z.string().email().max(200), name: z.string().trim().min(1).max(100), password }), req.body);
+    const input = parse(z.object({ email: signUpEmail, name: z.string().trim().min(1).max(100), password: newPassword }), req.body);
     res.status(201).json(await register(ctx, input));
   });
 
@@ -39,7 +38,7 @@ export function authRoutes(ctx: AppContext) {
   r.put('/profile', requireAuth, async (req, res) => {
     const input = parse(
       z
-        .object({ name: z.string().trim().min(1).max(100).optional(), current_password: z.string().optional(), new_password: password.optional() })
+        .object({ name: z.string().trim().min(1).max(100).optional(), current_password: z.string().optional(), new_password: newPassword.optional() })
         .refine((b) => b.name !== undefined || b.new_password !== undefined, 'nothing to update'),
       req.body,
     );

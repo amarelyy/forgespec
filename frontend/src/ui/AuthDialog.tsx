@@ -91,7 +91,16 @@ export function AuthDialog({ mode, reason, api, onModeChange, onClose, onSuccess
         {register && (
           <Field id="auth-name" label="Name" value={name} onChange={setName} error={fields.name} autoComplete="name" />
         )}
-        <Field id="auth-email" label="Email" type="email" value={email} onChange={setEmail} error={fields.email} autoComplete="email" />
+        <Field
+          id="auth-email"
+          label="Email"
+          type="email"
+          value={email}
+          onChange={setEmail}
+          error={fields.email}
+          hint={register ? 'Must end in .com or .ac.id' : undefined}
+          autoComplete="email"
+        />
         <Field
           id="auth-password"
           label="Password"
@@ -99,7 +108,7 @@ export function AuthDialog({ mode, reason, api, onModeChange, onClose, onSuccess
           value={password}
           onChange={setPassword}
           error={fields.password}
-          hint={register ? 'At least 8 characters' : undefined}
+          hint={register ? 'At least 8 characters, with upper case, lower case and a number' : undefined}
           autoComplete={register ? 'new-password' : 'current-password'}
         />
 

@@ -4,6 +4,7 @@ import { AppContext } from './context';
 import { createPgDb } from './db/pool';
 import { migrate } from './db/migrate';
 import { ensureAdminUser } from './modules/auth/admin';
+import { newPassword } from './modules/auth/credentials';
 import { DistributorAdapter } from './modules/distributor/adapter';
 import { MockProvider } from './modules/distributor/mock';
 import { NexarProvider } from './modules/distributor/nexar';
@@ -17,7 +18,7 @@ async function main() {
   await migrate(db);
   if (config.admin) {
     console.log(`Admin account ${config.admin.email}: ${await ensureAdminUser(db, config.admin)}`);
-    if (config.admin.password.length < 8) console.warn('ADMIN_PASSWORD is shorter than 8 characters. Use a longer one on a public server.');
+    if (!newPassword.safeParse(config.admin.password).success) console.warn('ADMIN_PASSWORD is weaker than what sign-up requires. Use a stronger one on a public server.');
   }
 
   const { provider, nexarClientId, nexarClientSecret } = config.distributor;

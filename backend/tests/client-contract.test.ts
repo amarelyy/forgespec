@@ -28,7 +28,7 @@ describe('frontend client <-> backend contract', () => {
     expect((await guest.library.parse('100mA', { attribute: 'current_max' })).value).toBe(0.1);
 
     const api = createForgeSpecApi({ baseUrl });
-    const user = await api.auth.register({ email: 'client@example.com', name: 'Client', password: 'password123' });
+    const user = await api.auth.register({ email: 'client@example.com', name: 'Client', password: 'Password123' });
     expect(api.isAuthenticated).toBe(true);
     expect((await api.auth.profile()).id).toBe(user.id);
 
@@ -76,7 +76,7 @@ describe('frontend client <-> backend contract', () => {
     const tokens = new MemoryTokenStore();
     let expired = 0;
     const api = createForgeSpecApi({ baseUrl, tokens, onSessionExpired: () => expired++ });
-    await api.auth.register({ email: 'refresh@example.com', name: 'Refresh', password: 'password123' });
+    await api.auth.register({ email: 'refresh@example.com', name: 'Refresh', password: 'Password123' });
 
     const good = tokens.get()!;
     tokens.set({ ...good, accessToken: 'expired.or.invalid' });
@@ -101,7 +101,7 @@ describe('frontend client <-> backend contract', () => {
   it('logout revokes the refresh token', async () => {
     const tokens = new MemoryTokenStore();
     const api = createForgeSpecApi({ baseUrl, tokens });
-    await api.auth.register({ email: 'bye@example.com', name: 'Bye', password: 'password123' });
+    await api.auth.register({ email: 'bye@example.com', name: 'Bye', password: 'Password123' });
     const old = tokens.get()!;
     await api.auth.logout();
     expect(tokens.get()).toBeNull();
