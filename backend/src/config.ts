@@ -15,6 +15,10 @@ export interface Config {
   distributor: { provider: 'mock' | 'nexar'; nexarClientId?: string; nexarClientSecret?: string };
   /** Account to create on start; off unless both ADMIN_EMAIL and ADMIN_PASSWORD are set. */
   admin?: { email: string; password: string; name: string };
+  /** Where the web app lives; Google sign-in sends the browser back here. */
+  appUrl: string;
+  /** "Continue with Google"; off unless the client id, secret and redirect URI are all set. */
+  google?: { clientId: string; clientSecret: string; redirectUri: string };
 }
 
 export function loadConfig(overrides: Partial<Config> = {}): Config {
@@ -34,6 +38,11 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
       nexarClientSecret: env.NEXAR_CLIENT_SECRET,
     },
     admin: env.ADMIN_EMAIL && env.ADMIN_PASSWORD ? { email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD, name: env.ADMIN_NAME ?? 'Admin' } : undefined,
+    appUrl: (env.APP_URL ?? (env.CORS_ORIGIN ?? 'http://localhost:5173').split(',')[0]!).trim().replace(/\/+$/, ''),
+    google:
+      env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REDIRECT_URI
+        ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET, redirectUri: env.GOOGLE_REDIRECT_URI }
+        : undefined,
     ...overrides,
   };
   if (config.env === 'production' && config.jwtSecret === 'dev-only-secret-change-me') {

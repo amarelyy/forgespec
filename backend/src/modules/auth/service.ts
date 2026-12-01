@@ -5,7 +5,7 @@ import { many, one } from '../../db/pool';
 import { conflict, notFound, unauthorized, unprocessable } from '../../lib/errors';
 import { newId, newToken, sha256 } from '../../lib/ids';
 
-interface UserRow {
+export interface UserRow {
   id: string;
   email: string;
   name: string;
@@ -15,7 +15,7 @@ interface UserRow {
 
 export const publicUser = (u: UserRow) => ({ id: u.id, email: u.email, name: u.name, created_at: u.created_at });
 
-async function issueTokens(ctx: AppContext, user: UserRow) {
+export async function issueTokens(ctx: AppContext, user: UserRow) {
   const access_token = jwt.sign({ email: user.email, name: user.name }, ctx.config.jwtSecret, {
     subject: user.id,
     expiresIn: ctx.config.accessTokenTtl as any,

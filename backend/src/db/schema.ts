@@ -12,6 +12,9 @@ create table if not exists users (
   created_at timestamptz not null default now()
 );
 
+alter table users add column if not exists google_sub text;
+create unique index if not exists users_google_sub on users (google_sub);
+
 create table if not exists refresh_tokens (
   id text primary key,
   user_id text not null references users(id) on delete cascade,
