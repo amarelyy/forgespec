@@ -14,37 +14,47 @@ const FEATURES = [
   { name: 'Export', desc: 'A clean parts list for suppliers, with prices.', proof: ['CSV', 'PDF', 'total $7.41'] },
 ] as const;
 
-const STEP_MS = 4600;
 /**
  * Where each item sits relative to the active one, like a wheel turning: one above, the active one in the middle
  * with its details open, two below. Values are [top in rem, scale, opacity].
  */
 const SLOTS: Record<number, [number, number, number]> = { [-1]: [3.6, 0.5, 0.3], 0: [10, 1, 1], 1: [22.6, 0.5, 0.42], 2: [26.8, 0.5, 0.26] };
 
+/** Scroll distance for one step, and the shortest time between two steps (one trackpad swipe sends many events). */
+const TURN_PX = 30;
+const TURN_MS = 420;
+
 export function Hero({ onGuest }: Props) {
   const n = FEATURES.length;
   const [active, setActive] = useState(0);
-  const [held, setHeld] = useState(false); // pointer or focus inside the list
-  const [offscreen, setOffscreen] = useState(false);
-  const [reduce] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
   const ref = useRef<HTMLDivElement>(null);
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const prevOffset = useRef<number[]>([]);
 
-  // Turns to the next item on its own. Each turn restarts the timer, so a click gets a full turn.
-  useEffect(() => {
-    if (held || offscreen || reduce) return;
-    const t = setTimeout(() => setActive((a) => (a + 1) % n), STEP_MS);
-    return () => clearTimeout(t);
-  }, [active, held, offscreen, reduce, n]);
-
-  // Holds while the hero is out of view.
+  // The wheel only turns while the pointer is over it and the user scrolls. At the first or last item the
+  // scroll is left alone, so the page can still move and nobody gets stuck on the hero.
   useEffect(() => {
     const el = ref.current;
-    if (!el || typeof IntersectionObserver === 'undefined') return;
-    const io = new IntersectionObserver(([e]) => setOffscreen(!e!.isIntersecting), { threshold: 0.2 });
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
+    if (!el) return;
+    let travelled = 0;
+    let lastTurn = -Infinity;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || !e.deltaY) return; // pinch zoom and sideways scrolling are not ours
+      if (e.timeStamp - lastTurn < TURN_MS) return e.preventDefault();
+      const next = activeRef.current + Math.sign(e.deltaY);
+      if (next < 0 || next >= n) return;
+      e.preventDefault();
+      travelled += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY; // some browsers count lines, not pixels
+      if (Math.abs(travelled) < TURN_PX) return;
+      travelled = 0;
+      lastTurn = e.timeStamp;
+      activeRef.current = next;
+      setActive(next);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false }); // React's onWheel cannot stop the page scrolling
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [n]);
 
   // Board parts link into the page: the MCU to the library, the sensor and regulator to the walkthrough.
   const onPick = (id: BoardPick) => {
@@ -65,14 +75,7 @@ export function Hero({ onGuest }: Props) {
         ForgeSpec: catch the 3.3&nbsp;V part on your 5&nbsp;V rail before you buy it.
       </h1>
       <div className="wrap hero-grid">
-        <div
-          ref={ref}
-          className="wheel"
-          onPointerEnter={(e) => e.pointerType === 'mouse' && setHeld(true)}
-          onPointerLeave={() => setHeld(false)}
-          onFocus={() => setHeld(true)}
-          onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setHeld(false)}
-        >
+        <div ref={ref} className="wheel">
           <ol className="wheel-list" aria-label="What you can do">
             {FEATURES.map((f, i) => {
               const on = i === active;

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../index';
@@ -370,6 +370,32 @@ describe('hero features', () => {
     expect(list.getByText('total $7.41')).toBeInTheDocument();
 
     expect(screen.queryByRole('button', { name: /pause/i })).not.toBeInTheDocument();
+  });
+});
+
+describe('hero wheel scrolling', () => {
+  it('turns only when scrolled over, and lets the page scroll past the first and last item', () => {
+    render(<App api={fakeApi(vi.fn())} />);
+    const list = screen.getByRole('list', { name: 'What you can do' });
+    const item = (name: string) => within(list).getByRole('button', { name });
+    const scroll = (deltaY: number, at: number) => {
+      const event = new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'timeStamp', { value: at });
+      act(() => void list.dispatchEvent(event));
+      return event.defaultPrevented;
+    };
+
+    expect(scroll(-100, 1000)).toBe(false); // already at the first item
+    expect(scroll(100, 2000)).toBe(true);
+    expect(item('Check')).toHaveAttribute('aria-expanded', 'true');
+    expect(scroll(100, 2100)).toBe(true); // same swipe: held, no second step
+    expect(item('Check')).toHaveAttribute('aria-expanded', 'true');
+    scroll(100, 3000);
+    scroll(100, 4000);
+    expect(item('Export')).toHaveAttribute('aria-expanded', 'true');
+    expect(scroll(100, 5000)).toBe(false); // last item: the page scrolls on
+    scroll(-100, 6000);
+    expect(item('Versions')).toHaveAttribute('aria-expanded', 'true');
   });
 });
 

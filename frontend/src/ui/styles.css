@@ -375,6 +375,10 @@ main section[id]{scroll-margin-top:72px}
 .wi-name{display:block;padding:0;border:0;background:none;text-align:left;cursor:pointer;
   font:600 3.4rem/1.05 var(--font-tech);letter-spacing:-.01em;color:var(--ink)}
 .wi-name:focus-visible{outline-offset:6px}
+/* hovering a name makes it pop forward a little */
+.wi-name{transform-origin:0 50%;transition:transform .28s cubic-bezier(.34,1.56,.64,1)}
+.wi:hover{opacity:1}
+.wi-name:hover,.wi-name:focus-visible{transform:translateX(8px) scale(1.07)}
 .wi-more{display:grid;grid-template-rows:0fr;transition:grid-template-rows .8s cubic-bezier(.22,1,.36,1)}
 .wi.is-on .wi-more{grid-template-rows:1fr}
 .wi-inner{min-height:0;overflow:hidden}
@@ -388,7 +392,7 @@ main section[id]{scroll-margin-top:72px}
 .wi.is-bad .wi-proof{color:var(--err-text)}
 .wi.is-bad .wi-seg:first-child::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;background:var(--err);vertical-align:1px}
 @media (prefers-reduced-motion:reduce){
-  .wi,.wi-more,.wi-desc{transition:none}
+  .wi,.wi-more,.wi-desc,.wi-name{transition:none}
   .wi-seg,.wi.is-on .wi-seg{animation:none;opacity:1;transform:none}
 }
 @media (max-width:920px){
