@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../index';
 import type { ForgeSpecApi, User } from '../index';
+import { startGoogleSignIn } from './googleAuth';
 
 export type AuthMode = 'login' | 'register';
 
@@ -87,6 +88,11 @@ export function AuthDialog({ mode, reason, api, onModeChange, onClose, onSuccess
             {error}
           </div>
         )}
+
+        <button type="button" className="btn dialog__google" onClick={() => startGoogleSignIn(api)}>
+          Continue with Google
+        </button>
+        <p className="dialog__or">or use your email</p>
 
         {register && (
           <Field id="auth-name" label="Name" value={name} onChange={setName} error={fields.name} autoComplete="name" />

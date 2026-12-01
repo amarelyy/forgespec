@@ -91,6 +91,11 @@ export class HttpClient {
     this.tokens.set(s ? { accessToken: s.access_token, refreshToken: s.refresh_token } : null);
   }
 
+  /** Full address of an endpoint, for the cases where the browser itself has to navigate there. */
+  href(path: string, query?: RequestOptions['query']) {
+    return this.url(path, query);
+  }
+
   private url(path: string, query?: RequestOptions['query']) {
     const params = new URLSearchParams();
     for (const [k, v] of Object.entries(query ?? {})) {

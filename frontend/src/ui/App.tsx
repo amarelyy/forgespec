@@ -3,6 +3,7 @@ import type { ForgeSpecApi, User } from '../index';
 import { api as defaultApi } from './api';
 import { AuthDialog, AuthMode } from './AuthDialog';
 import { Footer } from './Footer';
+import { readGoogleReturn } from './googleAuth';
 import { Header } from './Header';
 import { Hero } from './Hero';
 import { LibrarySection } from './LibrarySection';
@@ -29,6 +30,20 @@ export function App({ api = defaultApi, onEnterWorkspace }: { api?: ForgeSpecApi
     document.getElementById('library')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     inputRef.current?.focus({ preventScroll: true });
   }, []);
+
+  // Coming back from "Continue with Google".
+  useEffect(() => {
+    const result = readGoogleReturn();
+    if (!result) return;
+    if ('error' in result) return openLogin(result.error);
+    api.auth.finishGoogle(result.token).then(
+      (u) => {
+        setUser(u);
+        onEnterWorkspace?.();
+      },
+      () => openLogin('Google sign-in did not finish. Try again.'),
+    );
+  }, [api, openLogin]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const logout = async () => {
     await api.auth.logout().catch(() => undefined);
