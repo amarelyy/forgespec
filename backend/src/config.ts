@@ -13,6 +13,8 @@ export interface Config {
   storageDir: string;
   exportTtlHours: number;
   distributor: { provider: 'mock' | 'nexar'; nexarClientId?: string; nexarClientSecret?: string };
+  /** Account to create on start; off unless both ADMIN_EMAIL and ADMIN_PASSWORD are set. */
+  admin?: { email: string; password: string; name: string };
 }
 
 export function loadConfig(overrides: Partial<Config> = {}): Config {
@@ -31,6 +33,7 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
       nexarClientId: env.NEXAR_CLIENT_ID,
       nexarClientSecret: env.NEXAR_CLIENT_SECRET,
     },
+    admin: env.ADMIN_EMAIL && env.ADMIN_PASSWORD ? { email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD, name: env.ADMIN_NAME ?? 'Admin' } : undefined,
     ...overrides,
   };
   if (config.env === 'production' && config.jwtSecret === 'dev-only-secret-change-me') {
