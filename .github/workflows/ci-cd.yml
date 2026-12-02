@@ -71,14 +71,19 @@ jobs:
       RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
     steps:
       - name: Check the deploy hook is set
+        id: hook
         run: |
           if [ -z "$RENDER_DEPLOY_HOOK" ]; then
-            echo "::error::Add the RENDER_DEPLOY_HOOK secret (Render > the service > Settings > Deploy Hook)."
-            exit 1
+            echo "::warning::The backend was NOT deployed: add the RENDER_DEPLOY_HOOK secret (Render > the service > Settings > Deploy Hook)."
+            echo "set=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "set=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Ask Render to deploy this commit
+        if: steps.hook.outputs.set == 'true'
         run: curl -fsS -X POST "$RENDER_DEPLOY_HOOK?ref=$GITHUB_SHA" > /dev/null
       - name: Wait until the new version answers
+        if: steps.hook.outputs.set == 'true'
         run: |
           want="${GITHUB_SHA:0:7}"
           for i in $(seq 1 40); do
