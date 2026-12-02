@@ -5,6 +5,8 @@ import type { ForgeSpecApi, User } from '../index';
 export interface Session {
   api: ForgeSpecApi;
   user: User;
+  /** Settings > Profile updates the name shown in the top bar. */
+  setUser: (user: User) => void;
   logout: () => void;
 }
 

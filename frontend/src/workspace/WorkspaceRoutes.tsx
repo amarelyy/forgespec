@@ -5,6 +5,8 @@ import { api } from '../ui/api';
 import { AuthDialog, AuthMode } from '../ui/AuthDialog';
 import { SessionContext } from './context';
 import { Dashboard } from './Dashboard';
+import { Library } from './Library';
+import { Settings } from './Settings';
 import { Shell } from './Shell';
 import { Soon } from './Soon';
 import { Workspace } from './Workspace';
@@ -37,13 +39,13 @@ export default function WorkspaceRoutes() {
   };
 
   return (
-    <SessionContext.Provider value={{ api, user, logout }}>
+    <SessionContext.Provider value={{ api, user, setUser, logout }}>
       <Routes>
         <Route element={<Shell />}>
           <Route path="dashboard" element={<Dashboard />} />
-          <Route path="library/*" element={<Soon page="library" />} />
+          <Route path="library/*" element={<Library />} />
           <Route path="rules" element={<Soon page="rules" />} />
-          <Route path="settings" element={<Soon page="settings" />} />
+          <Route path="settings" element={<Settings />} />
           <Route path="projects/:id">
             <Route index element={<Navigate to="bom" replace />} />
             <Route path="bom" element={<Workspace />} />
@@ -51,9 +53,9 @@ export default function WorkspaceRoutes() {
             <Route path="compatibility" element={<Soon page="compatibility" />} />
             <Route path="sub-assemblies" element={<Soon page="sub-assemblies" />} />
             <Route path="export" element={<Soon page="export" />} />
-            <Route path="library/*" element={<Soon page="library" />} />
+            <Route path="library/*" element={<Library />} />
             <Route path="rules" element={<Soon page="rules" />} />
-            <Route path="settings" element={<Soon page="settings" />} />
+            <Route path="settings" element={<Settings />} />
           </Route>
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Route>
