@@ -28,7 +28,8 @@ TEST_DATABASE_URL=postgres://forgespec:forgespec@localhost:5432/forgespec npm te
 ```
 
 `DISTRIBUTOR_PROVIDER=mock` (default) serves a built-in 10-part catalogue so everything works offline.
-Set it to `nexar` plus `NEXAR_CLIENT_ID` / `NEXAR_CLIENT_SECRET` for Octopart.
+Set it to `digikey` plus `DIGIKEY_CLIENT_ID` / `DIGIKEY_CLIENT_SECRET` for DigiKey (Product Information V4),
+or to `nexar` plus `NEXAR_CLIENT_ID` / `NEXAR_CLIENT_SECRET` for Octopart.
 
 ### Architecture (maps to the component diagram)
 
@@ -42,7 +43,7 @@ It is a **modular monolith**: one deployable, with each diagram component as an 
 | Rule Engine | `modules/rules` | `expression.ts` (safe formula language, no `eval`), `engine.ts` (pure), `prebuilt.ts`, `service.ts` (persist + report). |
 | Version Control | `modules/versions` | Immutable snapshots; `diff.ts` is pure. |
 | Export Service | `modules/export` | Generate (CSV/PDF → object storage with TTL), then download. |
-| Distributor Adapter | `modules/distributor` | Cache, rate limit, error mapping, normalisation. `mock.ts` + `nexar.ts`. |
+| Distributor Adapter | `modules/distributor` | Cache, rate limit, error mapping, normalisation. `mock.ts`, `digikey.ts`, `nexar.ts`. |
 | Notification Service | `modules/notifications` | In-app rows + email through a `Mailer` interface. |
 | PostgreSQL / Object Storage | `src/db/`, `src/storage/` | Schema in `db/schema.ts`; local-disk storage behind an interface (swap for S3/MinIO). |
 

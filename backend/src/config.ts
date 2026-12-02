@@ -12,7 +12,7 @@ export interface Config {
   corsOrigin: string;
   storageDir: string;
   exportTtlHours: number;
-  distributor: { provider: 'mock' | 'nexar'; nexarClientId?: string; nexarClientSecret?: string };
+  distributor: { provider: 'mock' | 'nexar' | 'digikey'; nexarClientId?: string; nexarClientSecret?: string; digikeyClientId?: string; digikeyClientSecret?: string };
   /** Account to create on start; off unless both ADMIN_EMAIL and ADMIN_PASSWORD are set. */
   admin?: { email: string; password: string; name: string };
   /** Where the web app lives; Google sign-in sends the browser back here. */
@@ -33,9 +33,11 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     storageDir: env.STORAGE_DIR ?? './storage-data',
     exportTtlHours: Number(env.EXPORT_TTL_HOURS ?? 24),
     distributor: {
-      provider: env.DISTRIBUTOR_PROVIDER === 'nexar' ? 'nexar' : 'mock',
+      provider: env.DISTRIBUTOR_PROVIDER === 'nexar' || env.DISTRIBUTOR_PROVIDER === 'digikey' ? env.DISTRIBUTOR_PROVIDER : 'mock',
       nexarClientId: env.NEXAR_CLIENT_ID,
       nexarClientSecret: env.NEXAR_CLIENT_SECRET,
+      digikeyClientId: env.DIGIKEY_CLIENT_ID,
+      digikeyClientSecret: env.DIGIKEY_CLIENT_SECRET,
     },
     admin: env.ADMIN_EMAIL && env.ADMIN_PASSWORD ? { email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD, name: env.ADMIN_NAME ?? 'Admin' } : undefined,
     appUrl: (env.APP_URL ?? (env.CORS_ORIGIN ?? 'http://localhost:5173').split(',')[0]!).trim().replace(/\/+$/, ''),
