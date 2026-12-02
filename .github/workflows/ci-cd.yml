@@ -57,3 +57,35 @@ jobs:
           fi
       # Run from the repository root: the Vercel project already points at the frontend folder.
       - run: npx --yes vercel@68 deploy --prod --yes --token="$VERCEL_TOKEN"
+
+  deploy-backend:
+    name: Deploy backend to Render
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: render-production
+      cancel-in-progress: false
+    env:
+      HEALTH_URL: https://forgespec-yuta.onrender.com/api/v1/health
+      RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+    steps:
+      - name: Check the deploy hook is set
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK" ]; then
+            echo "::error::Add the RENDER_DEPLOY_HOOK secret (Render > the service > Settings > Deploy Hook)."
+            exit 1
+          fi
+      - name: Ask Render to deploy this commit
+        run: curl -fsS -X POST "$RENDER_DEPLOY_HOOK?ref=$GITHUB_SHA" > /dev/null
+      - name: Wait until the new version answers
+        run: |
+          want="${GITHUB_SHA:0:7}"
+          for i in $(seq 1 40); do
+            got=$(curl -fsS -m 30 "$HEALTH_URL" 2>/dev/null | sed -n 's/.*"commit":"\([0-9a-f]*\)".*/\1/p' || true)
+            echo "try $i: live commit is '${got:-none}', want $want"
+            [ "$got" = "$want" ] && exit 0
+            sleep 15
+          done
+          echo "::error::Render did not start commit $want within 10 minutes. Check the deploy log on Render."
+          exit 1

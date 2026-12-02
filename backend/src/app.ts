@@ -34,7 +34,7 @@ export function createApp(ctx: AppContext) {
   app.use(authenticate(ctx.config));
 
   const api = express.Router();
-  api.get('/health', (_req, res) => res.json({ status: 'ok', distributor: ctx.distributor.providerName }));
+  api.get('/health', (_req, res) => res.json({ status: 'ok', distributor: ctx.distributor.providerName, commit: process.env.RENDER_GIT_COMMIT?.slice(0, 7) }));
   api.use(authRoutes(ctx));
   api.use(componentRoutes(ctx));
   api.use(rulesRoutes(ctx));

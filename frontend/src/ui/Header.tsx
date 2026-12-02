@@ -12,10 +12,12 @@ interface Props {
   onLogout: () => void;
   onNeedLogin: (reason: string) => void;
   onLibrary: () => void;
+  /** Signed in: opens the workspace (the Dashboard). */
+  onEnterWorkspace?: () => void;
 }
 
-/** Six items at most: logo (home), two menus, search, Sign In, Try as Guest. Signing up lives inside the Sign In window. */
-export function Header({ api, user, onSignIn, onGuest, onLogout, onNeedLogin, onLibrary }: Props) {
+/** Six items at most: logo (home), two menus, search, Sign In, Try as Guest (signed in: Open Workspace and the account menu). Signing up lives inside the Sign In window. */
+export function Header({ api, user, onSignIn, onGuest, onLogout, onNeedLogin, onLibrary, onEnterWorkspace }: Props) {
   return (
     <header className="nav">
       <div className="wrap">
@@ -30,7 +32,14 @@ export function Header({ api, user, onSignIn, onGuest, onLogout, onNeedLogin, on
           <HeaderSearch api={api} signedIn={!!user} onNeedLogin={onNeedLogin} onLibrary={onLibrary} />
           <nav className="nav-cta" aria-label="Account">
             {user ? (
-              <UserMenu user={user} onLogout={onLogout} />
+              <>
+                {onEnterWorkspace && (
+                  <button type="button" className="btn btn-primary nav-guest" onClick={onEnterWorkspace}>
+                    Open Workspace
+                  </button>
+                )}
+                <UserMenu user={user} onLogout={onLogout} />
+              </>
             ) : (
               <>
                 <button type="button" className="btn btn-outline" onClick={onSignIn}>

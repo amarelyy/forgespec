@@ -399,6 +399,28 @@ describe('hero wheel scrolling', () => {
   });
 });
 
+describe('workspace entry', () => {
+  it('shows Open Workspace in the header once signed in, and it opens the workspace', async () => {
+    const api = fakeApi(vi.fn());
+    (api.auth.login as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'u1', email: 'a@b.co', name: 'Ana', created_at: '' });
+    const enter = vi.fn();
+    render(<App api={api} onEnterWorkspace={enter} />);
+    const header = within(screen.getByRole('banner'));
+    expect(header.queryByRole('button', { name: 'Open Workspace' })).not.toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(header.getByRole('button', { name: 'Sign In' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.type(dialog.getByLabelText('Email'), 'a@b.co');
+    await user.type(dialog.getByLabelText('Password'), 'Password123');
+    await user.click(dialog.getByRole('button', { name: 'Sign In' }));
+    expect(enter).toHaveBeenCalledTimes(1); // signing in goes straight to the workspace
+
+    await user.click(await header.findByRole('button', { name: 'Open Workspace' }));
+    expect(enter).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('walkthrough map', () => {
   it('has five stops on the road; clicking one makes it the active stop', async () => {
     render(<App api={fakeApi(vi.fn())} />);

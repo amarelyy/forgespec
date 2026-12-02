@@ -76,6 +76,7 @@ export function App({ api = defaultApi, onEnterWorkspace }: { api?: ForgeSpecApi
         onLogout={logout}
         onNeedLogin={openLogin}
         onLibrary={goLibrary}
+        onEnterWorkspace={onEnterWorkspace}
       />
       <main id="top">
         <Hero onGuest={goLibrary} />
