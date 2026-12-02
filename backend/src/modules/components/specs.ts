@@ -43,6 +43,8 @@ const dimensions: Handler = (raw, out) => {
 /** Distributor spec names (lower-cased, matched in order) -> our attribute keys. */
 const ALIASES: [RegExp, Handler][] = [
   [/^(supply voltage|operating supply voltage|voltage - supply|operating voltage|input voltage|supply voltage range)/, rangeTo('voltage_min', 'voltage_max', 'voltage')],
+  [/^max input voltage/, single('voltage_max', 'voltage')],
+  [/^min input voltage/, single('voltage_min', 'voltage', 'min')],
   [/^(output voltage|voltage - output)/, single('output_voltage', 'voltage')],
   [/^(logic (level )?voltage|i\/o voltage)/, single('logic_voltage', 'voltage')],
   [/^(output current|current - output|max(imum)? output current)/, single('output_current_max', 'current')],
@@ -55,6 +57,9 @@ const ALIASES: [RegExp, Handler][] = [
   [/^width/, single('width_mm', 'length')],
   [/^height/, single('height_mm', 'length')],
 ];
+
+/** True if buildSpecs reads this name as one of our standard attributes. */
+export const isStandardSpecName = (name: string) => ALIASES.some(([re]) => re.test(name.trim().toLowerCase()));
 
 /** Turn raw `name -> display string` pairs from a distributor into parsed numeric specs. */
 export function buildSpecs(raw: Record<string, string>): Specs {

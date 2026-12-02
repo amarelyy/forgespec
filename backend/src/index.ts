@@ -1,13 +1,12 @@
 import { createApp } from './app';
 import { loadConfig } from './config';
+import { createProvider } from './modules/distributor/create';
 import { AppContext } from './context';
 import { createPgDb } from './db/pool';
 import { migrate } from './db/migrate';
 import { ensureAdminUser } from './modules/auth/admin';
 import { newPassword } from './modules/auth/credentials';
 import { DistributorAdapter } from './modules/distributor/adapter';
-import { MockProvider } from './modules/distributor/mock';
-import { NexarProvider } from './modules/distributor/nexar';
 import { purgeExpiredExports } from './modules/export/service';
 import { ConsoleMailer } from './modules/notifications/mailer';
 import { LocalStorage } from './storage/storage';
@@ -21,14 +20,10 @@ async function main() {
     if (!newPassword.safeParse(config.admin.password).success) console.warn('ADMIN_PASSWORD is weaker than what sign-up requires. Use a stronger one on a public server.');
   }
 
-  const { provider, nexarClientId, nexarClientSecret } = config.distributor;
-  if (provider === 'nexar' && (!nexarClientId || !nexarClientSecret)) {
-    throw new Error('DISTRIBUTOR_PROVIDER=nexar needs NEXAR_CLIENT_ID and NEXAR_CLIENT_SECRET');
-  }
   const ctx: AppContext = {
     config,
     db,
-    distributor: new DistributorAdapter(db, provider === 'nexar' ? new NexarProvider(nexarClientId!, nexarClientSecret!) : new MockProvider()),
+    distributor: new DistributorAdapter(db, createProvider(config.distributor)),
     storage: new LocalStorage(config.storageDir),
     mailer: new ConsoleMailer(),
   };
