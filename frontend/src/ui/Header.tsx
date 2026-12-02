@@ -13,7 +13,7 @@ interface Props {
   onNeedLogin: (reason: string) => void;
   onLibrary: () => void;
   /** Signed in: opens the workspace (the Dashboard). */
-  onEnterWorkspace?: () => void;
+  onEnterWorkspace?: (to?: string) => void;
 }
 
 /** Six items at most: logo (home), two menus, search, Sign In, Try as Guest (signed in: Open Workspace and the account menu). Signing up lives inside the Sign In window. */
@@ -26,7 +26,7 @@ export function Header({ api, user, onSignIn, onGuest, onLogout, onNeedLogin, on
           ForgeSpec
         </a>
 
-        <SiteNav signedIn={!!user} onNeedLogin={onNeedLogin} onLibrary={onLibrary} />
+        <SiteNav signedIn={!!user} onNeedLogin={onNeedLogin} onLibrary={onLibrary} onEnterWorkspace={onEnterWorkspace} />
 
         <div className="nav-end">
           <HeaderSearch api={api} signedIn={!!user} onNeedLogin={onNeedLogin} onLibrary={onLibrary} />
@@ -34,7 +34,7 @@ export function Header({ api, user, onSignIn, onGuest, onLogout, onNeedLogin, on
             {user ? (
               <>
                 {onEnterWorkspace && (
-                  <button type="button" className="btn btn-primary nav-guest" onClick={onEnterWorkspace}>
+                  <button type="button" className="btn btn-primary nav-guest" onClick={() => onEnterWorkspace()}>
                     Open Workspace
                   </button>
                 )}

@@ -7,7 +7,7 @@ const WorkspaceRoutes = lazy(() => import('./WorkspaceRoutes'));
 
 function Landing() {
   const navigate = useNavigate();
-  return <App onEnterWorkspace={() => navigate('/dashboard')} />;
+  return <App onEnterWorkspace={(to) => navigate(to ?? '/dashboard')} />;
 }
 
 export function Root() {

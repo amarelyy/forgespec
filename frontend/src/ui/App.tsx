@@ -12,7 +12,7 @@ import { Walkthrough } from './Walkthrough';
 import { useSearch } from './useSearch';
 
 /** `api` is injectable so tests can run the page without a server. */
-export function App({ api = defaultApi, onEnterWorkspace }: { api?: ForgeSpecApi; onEnterWorkspace?: () => void }) {
+export function App({ api = defaultApi, onEnterWorkspace }: { api?: ForgeSpecApi; onEnterWorkspace?: (to?: string) => void }) {
   const [user, setUser] = useState<User | null>(null);
   const [dialog, setDialog] = useState<{ mode: AuthMode; reason?: string } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);

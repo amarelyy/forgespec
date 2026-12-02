@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { Project, Template } from '../index';
 import { errorText, money, useSession } from './context';
 import { WsIcon } from './icons';
@@ -9,7 +9,9 @@ export function Dashboard() {
   const { api } = useSession();
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [error, setError] = useState('');
-  const [creating, setCreating] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const creating = params.has('new'); // the header menu's Create new project links here
+  const setCreating = (open: boolean) => setParams(open ? { new: '1' } : {}, { replace: true });
 
   useEffect(() => {
     api.projects.list().then(setProjects, (e) => setError(errorText(e)));

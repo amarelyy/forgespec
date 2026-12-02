@@ -15,16 +15,17 @@ interface Props {
   onNeedLogin: (reason: string) => void;
   /** Scrolls to the Component Library section and focuses its search box. */
   onLibrary: () => void;
+  onEnterWorkspace?: (to?: string) => void;
 }
 
-export function SiteNav({ signedIn, onNeedLogin, onLibrary }: Props) {
+export function SiteNav({ signedIn, onNeedLogin, onLibrary, onEnterWorkspace }: Props) {
   const [open, setOpen] = useState<string | null>(null);
   const [preview, setPreview] = useState<Item | null>(null);
   const navRef = useRef<HTMLElement>(null);
   const closeTimer = useRef(0);
   const lastPointer = useRef('mouse');
 
-  const menus = siteMenus(onLibrary);
+  const menus = siteMenus(onLibrary, onEnterWorkspace && ((to) => onEnterWorkspace(to)));
 
   const openMenu = (id: string | null) => {
     setOpen(id);

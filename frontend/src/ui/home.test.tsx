@@ -400,6 +400,29 @@ describe('hero wheel scrolling', () => {
 });
 
 describe('workspace entry', () => {
+  it('opens the dashboard from Your projects and the new project window from Create new project', async () => {
+    const api = fakeApi(vi.fn());
+    (api.auth.login as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'u1', email: 'a@b.co', name: 'Ana', created_at: '' });
+    const go = vi.fn();
+    render(<App api={api} onEnterWorkspace={go} />);
+    const user = userEvent.setup();
+    const header = within(screen.getByRole('banner'));
+    await user.click(header.getByRole('button', { name: 'Sign In' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.type(dialog.getByLabelText('Email'), 'a@b.co');
+    await user.type(dialog.getByLabelText('Password'), 'Password123');
+    await user.click(dialog.getByRole('button', { name: 'Sign In' }));
+    go.mockClear();
+
+    const menu = within(screen.getByRole('navigation', { name: 'Main' }));
+    await user.click(menu.getByRole('button', { name: 'Dashboard' }));
+    await user.click(await menu.findByRole('button', { name: /^Your projects/ }));
+    expect(go).toHaveBeenLastCalledWith('/dashboard');
+    await user.click(menu.getByRole('button', { name: 'Dashboard' }));
+    await user.click(await menu.findByRole('button', { name: /^Create new project/ }));
+    expect(go).toHaveBeenLastCalledWith('/dashboard?new=1');
+  });
+
   it('shows Open Workspace in the header once signed in, and it opens the workspace', async () => {
     const api = fakeApi(vi.fn());
     (api.auth.login as ReturnType<typeof vi.fn>).mockResolvedValue({ id: 'u1', email: 'a@b.co', name: 'Ana', created_at: '' });

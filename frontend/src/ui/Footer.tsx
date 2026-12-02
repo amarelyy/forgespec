@@ -12,7 +12,7 @@ interface Props {
   /** Scrolls to the Component Library section and focuses its search box. */
   onLibrary: () => void;
   onGuest: () => void;
-  onEnterWorkspace?: () => void;
+  onEnterWorkspace?: (to?: string) => void;
 }
 
 interface Contact {
@@ -33,7 +33,7 @@ type Preview = { label: string; desc: string; visual?: SiteItem['visual'] };
  */
 export function Footer({ signedIn, onNeedLogin, onLibrary, onGuest, onEnterWorkspace }: Props) {
   const [preview, setPreview] = useState<Preview | null>(null);
-  const groups = siteMenus(onLibrary).flatMap((m) => m.groups);
+  const groups = siteMenus(onLibrary, onEnterWorkspace && ((to) => onEnterWorkspace(to))).flatMap((m) => m.groups);
   // Projects and Browse/Your parts are short, so they share the first column; Project workspace gets its own.
   const [projects, workspace, browse, yours] = groups;
   const columns = [[projects!, browse!, yours!], [workspace!]];

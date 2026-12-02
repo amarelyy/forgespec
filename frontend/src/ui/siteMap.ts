@@ -31,7 +31,8 @@ export interface SiteMenu {
   groups: SiteGroup[];
 }
 
-export function siteMenus(onLibrary: () => void): SiteMenu[] {
+/** `openWorkspace` goes to a workspace address; without it (tests, pages with no workspace) those entries stay "Soon". */
+export function siteMenus(onLibrary: () => void, openWorkspace?: (to: string) => void): SiteMenu[] {
   const ws = 'Sign in to open your projects.';
   return [
     {
@@ -42,15 +43,15 @@ export function siteMenus(onLibrary: () => void): SiteMenu[] {
         {
           label: 'Projects',
           items: [
-            { label: 'Your projects', desc: 'All your boards in one place. Each shows what it costs and whether it has a problem (the red light).', visual: 'projects', login: ws, soon: true },
-            { label: 'Create new project', desc: 'Start a new, empty board and begin adding parts to it, or start from one of your templates.', visual: 'create', login: 'Sign in to create a project.', soon: true },
+            { label: 'Your projects', desc: 'All your boards in one place. Each shows what it costs and whether it has a problem (the red light).', visual: 'projects', login: ws, soon: !openWorkspace, onClick: () => openWorkspace?.('/dashboard') },
+            { label: 'Create new project', desc: 'Start a new, empty board and begin adding parts to it, or start from one of your templates.', visual: 'create', login: 'Sign in to create a project.', soon: !openWorkspace, onClick: () => openWorkspace?.('/dashboard?new=1') },
           ],
         },
         {
           label: 'Project workspace',
           note: 'Opens from a project',
           items: [
-            { label: 'Component List (BOM)', desc: 'Every part on the board, listed with its quantity and price. This is your bill of materials (BOM).', visual: 'bom', login: ws, soon: true },
+            { label: 'Component List (BOM)', desc: 'Every part on the board, listed with its quantity and price. This is your bill of materials (BOM).', visual: 'bom', login: ws, soon: !openWorkspace, onClick: () => openWorkspace?.('/dashboard') },
             { label: 'Version History', desc: 'Each time you save, a new version goes on top of the stack, like commits in Git. You can go back to any of them.', visual: 'history', login: ws, soon: true },
             { label: 'Compare Versions', desc: 'See exactly what changed between two versions: added parts in green, removed parts in red.', visual: 'diff', login: ws, soon: true, child: true },
             { label: 'Compatibility Report', desc: 'ForgeSpec checks every part against your power supply and the other parts. Green passes; red needs fixing before you buy.', visual: 'report', login: ws, soon: true },
