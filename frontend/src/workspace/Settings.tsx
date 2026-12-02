@@ -1,0 +1,770 @@
+import { FormEvent, ReactNode, useEffect, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import type {
+  AuditEntry,
+  Backup,
+  Member,
+  Notification,
+  Project,
+  Role,
+} from "../index";
+import { errorText, useSession } from "./context";
+import { Modal } from "./Modal";
+
+const ROLES: Role[] = ["viewer", "editor", "admin"];
+const when = (iso: string) =>
+  new Date(iso).toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+
+type Tab = { id: string; label: string; render: () => ReactNode };
+
+/**
+ * Settings. Outside a project: your account and notifications. Inside a project the project's own tabs are added:
+ * members and roles, the audit log, and backups (the last two are admin only, as in the API).
+ */
+export function Settings() {
+  const { api } = useSession();
+  const { id } = useParams();
+  const [params, setParams] = useSearchParams();
+  const [project, setProject] = useState<Project | null>(null);
+
+  useEffect(() => {
+    setProject(null);
+    if (id) api.projects.get(id).then(setProject, () => undefined);
+  }, [api, id]);
+
+  const admin = project?.role === "admin";
+  const tabs: Tab[] = [
+    { id: "profile", label: "Profile", render: () => <Profile /> },
+    {
+      id: "notifications",
+      label: "Notifications",
+      render: () => <Notifications />,
+    },
+  ];
+  if (id && project) {
+    tabs.push({
+      id: "members",
+      label: "Members",
+      render: () => <Members project={project} />,
+    });
+    if (admin) {
+      tabs.push({
+        id: "audit",
+        label: "Audit log",
+        render: () => <Audit projectId={project.id} />,
+      });
+      tabs.push({
+        id: "backups",
+        label: "Backups",
+        render: () => <Backups projectId={project.id} />,
+      });
+    }
+  }
+  const active = tabs.find((t) => t.id === params.get("tab")) ?? tabs[0]!;
+
+  return (
+    <section className="ws-page set-page">
+      <div className="ws-pagehead">
+        <h1>{project ? `Settings: ${project.name}` : "Settings"}</h1>
+      </div>
+
+      <div className="set-body">
+        <nav className="set-tabs" aria-label="Settings sections">
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className={`set-tab${t === active ? " is-on" : ""}`}
+              aria-current={t === active ? "page" : undefined}
+              onClick={() => setParams({ tab: t.id }, { replace: true })}
+            >
+              {t.label}
+            </button>
+          ))}
+          {!id && <ProjectLinks />}
+        </nav>
+        <div className="set-panel">{active.render()}</div>
+      </div>
+    </section>
+  );
+}
+
+/** Outside a project, the project tabs live one click away. */
+function ProjectLinks() {
+  const { api } = useSession();
+  const [projects, setProjects] = useState<Project[]>([]);
+  useEffect(() => {
+    api.projects.list().then(setProjects, () => undefined);
+  }, [api]);
+  if (!projects.length) return null;
+  return (
+    <div className="set-projects">
+      <p className="ws-muted">Project settings</p>
+      {projects.map((p) => (
+        <Link
+          key={p.id}
+          className="set-tab"
+          to={`/projects/${p.id}/settings?tab=members`}
+        >
+          {p.name}
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+function Profile() {
+  const { api, user, setUser } = useSession();
+  const [name, setName] = useState(user.name);
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [msg, setMsg] = useState<{
+    ok: boolean;
+    text: string;
+    form: "name" | "password";
+  } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const save = async (e: FormEvent, form: "name" | "password") => {
+    e.preventDefault();
+    setBusy(true);
+    setMsg(null);
+    try {
+      if (form === "name") {
+        setUser(await api.auth.updateProfile({ name: name.trim() }));
+        setMsg({ ok: true, text: "Name saved.", form });
+      } else {
+        await api.auth.updateProfile({
+          current_password: current,
+          new_password: next,
+        });
+        setCurrent("");
+        setNext("");
+        setMsg({ ok: true, text: "Password changed.", form });
+      }
+    } catch (err) {
+      setMsg({ ok: false, text: errorText(err), form });
+    }
+    setBusy(false);
+  };
+
+  const note = (form: "name" | "password") =>
+    msg?.form === form && (
+      <p
+        className={msg.ok ? "ws-muted" : "ws-error"}
+        role={msg.ok ? "status" : "alert"}
+      >
+        {msg.text}
+      </p>
+    );
+
+  return (
+    <div className="set-stack">
+      <form className="ws-form set-card" onSubmit={(e) => save(e, "name")}>
+        <h2>Account</h2>
+        <label>
+          Email
+          <input value={user.email} disabled />
+        </label>
+        <label>
+          Name
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            required
+          />
+        </label>
+        {note("name")}
+        <button
+          type="submit"
+          className="btn btn-primary ws-sm"
+          disabled={busy || !name.trim() || name.trim() === user.name}
+        >
+          Save name
+        </button>
+      </form>
+
+      <form className="ws-form set-card" onSubmit={(e) => save(e, "password")}>
+        <h2>Password</h2>
+        <label>
+          Current password
+          <input
+            type="password"
+            autoComplete="current-password"
+            value={current}
+            onChange={(e) => setCurrent(e.target.value)}
+            required
+          />
+        </label>
+        <label>
+          New password
+          <input
+            type="password"
+            autoComplete="new-password"
+            minLength={8}
+            value={next}
+            onChange={(e) => setNext(e.target.value)}
+            required
+          />
+          <small className="ws-muted">At least 8 characters.</small>
+        </label>
+        {note("password")}
+        <button
+          type="submit"
+          className="btn btn-primary ws-sm"
+          disabled={busy || !current || next.length < 8}
+        >
+          Change password
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function Notifications() {
+  const { api } = useSession();
+  const [items, setItems] = useState<Notification[] | null>(null);
+  const [error, setError] = useState("");
+
+  const load = () =>
+    api.notifications
+      .list({ limit: 50 })
+      .then(setItems, (e) => setError(errorText(e)));
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api]);
+
+  const read = async (n: Notification) => {
+    await api.notifications.markRead(n.id).catch(() => undefined);
+    setItems(
+      (xs) =>
+        xs?.map((x) => (x.id === n.id ? { ...x, read: true } : x)) ?? null,
+    );
+  };
+  const readAll = async () => {
+    await api.notifications.markAllRead().catch((e) => setError(errorText(e)));
+    setItems((xs) => xs?.map((x) => ({ ...x, read: true })) ?? null);
+  };
+  const unread = items?.filter((n) => !n.read).length ?? 0;
+
+  return (
+    <div className="set-card">
+      <div className="ws-pagehead">
+        <h2>Notifications</h2>
+        <button
+          type="button"
+          className="btn ws-sm"
+          onClick={readAll}
+          disabled={!unread}
+        >
+          Mark all as read
+        </button>
+      </div>
+      <p className="ws-muted">
+        You hear about BOM changes your teammates make, new critical errors, and
+        changes to your role.
+      </p>
+      {error && (
+        <p className="ws-error" role="alert">
+          {error}
+        </p>
+      )}
+      {!items && !error && <p className="ws-muted">Loading...</p>}
+      {items?.length === 0 && <p className="ws-muted">Nothing yet.</p>}
+      <ul className="set-notes">
+        {items?.map((n) => (
+          <li key={n.id} className={n.read ? undefined : "is-unread"}>
+            <span>
+              <strong>{n.title}</strong>
+              <small>{n.body}</small>
+              <small className="ws-muted">{when(n.created_at)}</small>
+            </span>
+            <span className="set-note-acts">
+              {n.project_id && (
+                <Link
+                  className="ws-link"
+                  to={`/projects/${n.project_id}/bom`}
+                  onClick={() => read(n)}
+                >
+                  Open project
+                </Link>
+              )}
+              {!n.read && (
+                <button
+                  type="button"
+                  className="ws-link"
+                  onClick={() => read(n)}
+                >
+                  Mark read
+                </button>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Members({ project }: { project: Project }) {
+  const { api, user } = useSession();
+  const navigate = useNavigate();
+  const [members, setMembers] = useState<Member[] | null>(null);
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<Role>("editor");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [leaving, setLeaving] = useState<Member | null>(null);
+  const admin = project.role === "admin";
+
+  const load = () =>
+    api.team
+      .members(project.id)
+      .then(setMembers, (e) => setError(errorText(e)));
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, project.id]);
+
+  const run = async (fn: () => Promise<unknown>) => {
+    setError("");
+    setBusy(true);
+    try {
+      await fn();
+      await load();
+    } catch (e) {
+      setError(errorText(e));
+    }
+    setBusy(false);
+  };
+
+  const invite = (e: FormEvent) => {
+    e.preventDefault();
+    run(async () => {
+      await api.team.invite(project.id, email.trim(), role);
+      setEmail("");
+    });
+  };
+
+  const remove = async (m: Member) => {
+    setLeaving(null);
+    if (m.user_id === user.id) {
+      try {
+        await api.team.remove(project.id, m.user_id);
+        navigate("/dashboard");
+      } catch (e) {
+        setError(errorText(e));
+      }
+    } else run(() => api.team.remove(project.id, m.user_id));
+  };
+
+  return (
+    <div className="set-stack">
+      <div className="set-card">
+        <h2>Members</h2>
+        <p className="ws-muted">
+          Viewers can read the BOM. Editors can change it. Admins also manage
+          members, the audit log and backups.
+        </p>
+        {error && (
+          <p className="ws-error" role="alert">
+            {error}
+          </p>
+        )}
+        {!members && !error && <p className="ws-muted">Loading...</p>}
+        {members && (
+          <div className="set-scroll">
+            <table className="ws-table set-table">
+              <thead>
+                <tr>
+                  <th scope="col">Name</th>
+                  <th scope="col">Email</th>
+                  <th scope="col">Role</th>
+                  <th scope="col">
+                    <span className="sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {members.map((m) => (
+                  <tr key={m.user_id}>
+                    <td>
+                      {m.name}
+                      {m.user_id === user.id && (
+                        <span className="ws-muted"> (you)</span>
+                      )}
+                    </td>
+                    <td>{m.email}</td>
+                    <td>
+                      {admin ? (
+                        <select
+                          aria-label={`Role for ${m.name}`}
+                          value={m.role}
+                          disabled={busy}
+                          onChange={(e) =>
+                            run(() =>
+                              api.team.setRole(
+                                project.id,
+                                m.user_id,
+                                e.target.value as Role,
+                              ),
+                            )
+                          }
+                        >
+                          {ROLES.map((r) => (
+                            <option key={r} value={r}>
+                              {r[0]!.toUpperCase() + r.slice(1)}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className="ws-role">{m.role}</span>
+                      )}
+                    </td>
+                    <td>
+                      {(admin || m.user_id === user.id) && (
+                        <button
+                          type="button"
+                          className="ws-link ws-danger"
+                          disabled={busy}
+                          onClick={() => setLeaving(m)}
+                        >
+                          {m.user_id === user.id ? "Leave" : "Remove"}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {admin && (
+        <form className="ws-form set-card" onSubmit={invite}>
+          <h2>Add a member</h2>
+          <p className="ws-muted">
+            They need a ForgeSpec account first. They will see the project on
+            their dashboard straight away.
+          </p>
+          <div className="set-row">
+            <label>
+              Email
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+            </label>
+            <label>
+              Role
+              <select
+                value={role}
+                onChange={(e) => setRole(e.target.value as Role)}
+              >
+                {ROLES.map((r) => (
+                  <option key={r} value={r}>
+                    {r[0]!.toUpperCase() + r.slice(1)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <button
+            type="submit"
+            className="btn btn-primary ws-sm"
+            disabled={busy || !email.trim()}
+          >
+            Add member
+          </button>
+        </form>
+      )}
+
+      {leaving && (
+        <Modal
+          title={
+            leaving.user_id === user.id
+              ? "Leave this project?"
+              : `Remove ${leaving.name}?`
+          }
+          onClose={() => setLeaving(null)}
+        >
+          <p>
+            {leaving.user_id === user.id
+              ? `You will lose access to ${project.name}. An admin can add you again.`
+              : `${leaving.name} will lose access to ${project.name}. You can add them again later.`}
+          </p>
+          <div className="ws-panel-actions">
+            <button
+              type="button"
+              className="btn ws-sm"
+              onClick={() => setLeaving(null)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary ws-sm"
+              onClick={() => remove(leaving)}
+            >
+              {leaving.user_id === user.id ? "Leave project" : "Remove member"}
+            </button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+const PAGE = 50;
+
+/** Who did what, newest first. `detail` is free-form JSON from the API, shown as short key: value pairs. */
+function Audit({ projectId }: { projectId: string }) {
+  const { api } = useSession();
+  const [entries, setEntries] = useState<AuditEntry[] | null>(null);
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    api.audit.list(projectId, { limit: PAGE }).then(
+      (es) => {
+        setEntries(es);
+        setDone(es.length < PAGE);
+      },
+      (e) => setError(errorText(e)),
+    );
+  }, [api, projectId]);
+
+  const more = async () => {
+    try {
+      const es = await api.audit.list(projectId, {
+        limit: PAGE,
+        offset: entries?.length ?? 0,
+      });
+      setEntries((xs) => [...(xs ?? []), ...es]);
+      setDone(es.length < PAGE);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  const detail = (d: Record<string, unknown>) =>
+    Object.entries(d)
+      .filter(([, v]) => v !== null && v !== undefined && typeof v !== "object")
+      .map(([k, v]) => `${k.replace(/_/g, " ")}: ${String(v)}`)
+      .join(", ");
+
+  return (
+    <div className="set-card">
+      <h2>Audit log</h2>
+      {error && (
+        <p className="ws-error" role="alert">
+          {error}
+        </p>
+      )}
+      {!entries && !error && <p className="ws-muted">Loading...</p>}
+      {entries?.length === 0 && <p className="ws-muted">No activity yet.</p>}
+      {!!entries?.length && (
+        <div className="set-scroll">
+          <table className="ws-table set-table">
+            <thead>
+              <tr>
+                <th scope="col">When</th>
+                <th scope="col">Who</th>
+                <th scope="col">Action</th>
+                <th scope="col">Detail</th>
+              </tr>
+            </thead>
+            <tbody>
+              {entries.map((a) => (
+                <tr key={a.id}>
+                  <td>{when(a.created_at)}</td>
+                  <td>{a.user_name ?? "System"}</td>
+                  <td>
+                    <code>{a.action}</code>
+                  </td>
+                  <td className="set-wrap">{detail(a.detail)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {entries && !done && (
+        <button type="button" className="btn ws-sm" onClick={more}>
+          Load older entries
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Backups({ projectId }: { projectId: string }) {
+  const { api } = useSession();
+  const [backups, setBackups] = useState<Backup[] | null>(null);
+  const [error, setError] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState<{
+    kind: "restore" | "delete";
+    backup: Backup;
+  } | null>(null);
+
+  const load = () =>
+    api.backups.list(projectId).then(setBackups, (e) => setError(errorText(e)));
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, projectId]);
+
+  const run = async (fn: () => Promise<string>) => {
+    setBusy(true);
+    setError("");
+    setNote("");
+    setConfirm(null);
+    try {
+      setNote(await fn());
+      await load();
+    } catch (e) {
+      setError(errorText(e));
+    }
+    setBusy(false);
+  };
+
+  const create = () =>
+    run(async () => (await api.backups.create(projectId), "Backup saved."));
+  const restore = (b: Backup) =>
+    run(
+      async () =>
+        `Restored ${(await api.backups.restore(projectId, b.id)).restored_items} parts from ${when(b.created_at)}.`,
+    );
+  const remove = (b: Backup) =>
+    run(
+      async () => (
+        await api.backups.remove(projectId, b.id),
+        "Backup deleted."
+      ),
+    );
+  const kb = (n: number) =>
+    n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`;
+
+  return (
+    <div className="set-card">
+      <div className="ws-pagehead">
+        <h2>Backups</h2>
+        <button
+          type="button"
+          className="btn btn-primary ws-sm"
+          onClick={create}
+          disabled={busy}
+        >
+          Back up now
+        </button>
+      </div>
+      <p className="ws-muted">
+        A backup is a full copy of the BOM. Restoring replaces the current BOM
+        with it; versions stay as they are.
+      </p>
+      {error && (
+        <p className="ws-error" role="alert">
+          {error}
+        </p>
+      )}
+      {note && (
+        <p className="ws-muted" role="status">
+          {note}
+        </p>
+      )}
+      {!backups && !error && <p className="ws-muted">Loading...</p>}
+      {backups?.length === 0 && <p className="ws-muted">No backups yet.</p>}
+      {!!backups?.length && (
+        <div className="set-scroll">
+          <table className="ws-table set-table">
+            <thead>
+              <tr>
+                <th scope="col">Saved</th>
+                <th scope="col">By</th>
+                <th scope="col">Parts</th>
+                <th scope="col">Size</th>
+                <th scope="col">
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {backups.map((b) => (
+                <tr key={b.id}>
+                  <td>{when(b.created_at)}</td>
+                  <td>{b.created_by_name ?? "-"}</td>
+                  <td>{b.item_count ?? "-"}</td>
+                  <td>{kb(b.size_bytes)}</td>
+                  <td className="set-acts">
+                    <button
+                      type="button"
+                      className="ws-link"
+                      disabled={busy}
+                      onClick={() => setConfirm({ kind: "restore", backup: b })}
+                    >
+                      Restore
+                    </button>
+                    <button
+                      type="button"
+                      className="ws-link ws-danger"
+                      disabled={busy}
+                      onClick={() => setConfirm({ kind: "delete", backup: b })}
+                    >
+                      Delete
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {confirm && (
+        <Modal
+          title={
+            confirm.kind === "restore"
+              ? "Restore this backup?"
+              : "Delete this backup?"
+          }
+          onClose={() => setConfirm(null)}
+        >
+          <p>
+            {confirm.kind === "restore"
+              ? `The BOM will be replaced with the copy from ${when(confirm.backup.created_at)}. Back up now first if you want to keep the current one.`
+              : `The backup from ${when(confirm.backup.created_at)} will be deleted for good.`}
+          </p>
+          <div className="ws-panel-actions">
+            <button
+              type="button"
+              className="btn ws-sm"
+              onClick={() => setConfirm(null)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary ws-sm"
+              onClick={() =>
+                confirm.kind === "restore"
+                  ? restore(confirm.backup)
+                  : remove(confirm.backup)
+              }
+            >
+              {confirm.kind === "restore" ? "Restore backup" : "Delete backup"}
+            </button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}

@@ -12,7 +12,8 @@ interface Props {
 }
 
 /** Real part numbers from the sample: one click searches for them in the library. */
-const TRY = ['LM7805CT', 'BME280', 'ESP32-WROOM-32E', 'MG996R'];
+// Must be parts the backend's sample catalogue (backend/src/modules/distributor/mock.ts) has, or the chip finds nothing.
+const TRY = ['LM7805', 'BME280', 'ESP32-WROOM-32', 'SG90'];
 
 /** Comes right after the walkthrough: "you watched it, now try it". The header search ("/") covers quick look-ups. */
 export function LibrarySection({ inputRef, search, signedIn, onNeedLogin, onGuest, onSignUp }: Props) {
