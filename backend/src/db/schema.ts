@@ -109,6 +109,8 @@ create table if not exists rules (
   updated_at timestamptz not null default now()
 );
 
+alter table rules add column if not exists category text not null default 'custom';
+
 create table if not exists evaluation_results (
   id text primary key,
   project_id text not null references projects(id) on delete cascade,

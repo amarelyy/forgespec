@@ -271,3 +271,19 @@
   .ws-stage.view-split{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr)}
   .ws-page{padding:18px 16px 32px}
 }
+
+/* Rules page: every check, grouped by what it looks at. */
+.rl-page{max-width:980px}
+.rl-bar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;width:100%}
+.rl-bar input{flex:1 1 220px;min-width:0;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit}
+.rl-bar input:focus{outline:2px solid var(--accent);outline-offset:0}
+.rl-group{display:flex;flex-direction:column;gap:10px;width:100%;margin-top:6px}
+.rl-group header{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.rl-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:12px}
+.rl-card{display:flex;flex-direction:column;gap:8px;padding:14px 16px;background:var(--surface);border:1px solid var(--line);border-radius:10px;transition:border-color .2s,box-shadow .25s}
+.rl-card:hover{border-color:var(--accent);box-shadow:var(--shadow)}
+.rl-card p{margin:0;color:var(--text)}
+.rl-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.rl-head strong{color:var(--ink);font:700 1rem var(--font-display)}
+.rl-meta{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin-top:auto}
+.rl-meta code{display:block;max-width:100%;padding:6px 8px;border-radius:6px;background:var(--sunk);border:1px solid var(--line);color:var(--ink);font:500 .78rem var(--font-mono);overflow-wrap:anywhere;white-space:pre-wrap}

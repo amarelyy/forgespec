@@ -6,6 +6,7 @@ import { EvaluationResult, RuleDef, runRules, validateRuleDef } from './engine';
 import { PREBUILT_RULES } from './prebuilt';
 
 export interface RuleRow extends RuleDef {
+  category: string;
   project_id: string | null;
   enabled: boolean;
   builtin: boolean;
@@ -33,13 +34,13 @@ export async function seedPrebuiltRules(q: Queryable) {
     const exists = await one(q, 'select id from rules where id = $1', [r.id]);
     if (exists) {
       await q.query(
-        'update rules set name=$2, description=$3, severity=$4, kind=$5, applies_a=$6, applies_b=$7, formula=$8, updated_at=now() where id=$1',
-        [r.id, r.name, r.description ?? '', r.severity, r.kind, r.applies_a, r.applies_b, r.formula],
+        'update rules set name=$2, description=$3, severity=$4, kind=$5, applies_a=$6, applies_b=$7, formula=$8, category=$9, updated_at=now() where id=$1',
+        [r.id, r.name, r.description ?? '', r.severity, r.kind, r.applies_a, r.applies_b, r.formula, r.category ?? 'custom'],
       );
     } else {
       await q.query(
-        'insert into rules (id, project_id, name, description, severity, kind, applies_a, applies_b, formula, builtin) values ($1,null,$2,$3,$4,$5,$6,$7,$8,true)',
-        [r.id, r.name, r.description ?? '', r.severity, r.kind, r.applies_a, r.applies_b, r.formula],
+        'insert into rules (id, project_id, name, description, severity, kind, applies_a, applies_b, formula, category, builtin) values ($1,null,$2,$3,$4,$5,$6,$7,$8,$9,true)',
+        [r.id, r.name, r.description ?? '', r.severity, r.kind, r.applies_a, r.applies_b, r.formula, r.category ?? 'custom'],
       );
     }
   }

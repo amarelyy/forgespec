@@ -359,7 +359,9 @@ describe('ForgeSpec API: user stories end to end', () => {
     const parsed = await api.post('/api/v1/components/parse').send({ raw: '100mA', attribute: 'current_max' });
     expect(parsed.body).toMatchObject({ value: 0.1, unit: 'A', status: 'ok' });
     expect((await as(u.token).get('/rules/attributes')).body.attributes.length).toBeGreaterThan(10);
-    expect((await as(u.token).get('/rules/prebuilt')).body.rules.length).toBe(5);
+    const prebuilt = (await as(u.token).get('/rules/prebuilt')).body.rules;
+    expect(prebuilt.length).toBe(5);
+    expect(prebuilt.map((r: any) => r.category).sort()).toEqual(['current', 'physical', 'physical', 'voltage', 'voltage']);
   });
 });
 

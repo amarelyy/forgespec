@@ -4,12 +4,15 @@ import { RuleDef } from './engine';
  * Pre-built, global, read-only rules (Rule Engine > Pre-built Rules).
  * Seeded into the `rules` table with project_id = NULL on migrate.
  *
+ * Each rule has a `category` (voltage, current, physical) that the Rules page groups by.
+ *
  * The BOM has no netlist, so electrical cross-checks only compare parts on the
  * same `rail` (an optional label on each BOM line, empty = default rail).
  */
 export const PREBUILT_RULES: RuleDef[] = [
   {
     id: 'prebuilt-supply-voltage-range',
+    category: 'voltage',
     name: 'Supply voltage within input range',
     description: 'A power part\'s output voltage must lie inside the supply range of every consumer on the same rail.',
     severity: 'error',
@@ -20,6 +23,7 @@ export const PREBUILT_RULES: RuleDef[] = [
   },
   {
     id: 'prebuilt-current-budget',
+    category: 'current',
     name: 'Supply current budget',
     description: 'Total current drawn by consumers on a rail must not exceed what the supply can deliver.',
     severity: 'error',
@@ -30,6 +34,7 @@ export const PREBUILT_RULES: RuleDef[] = [
   },
   {
     id: 'prebuilt-supply-voltage-sanity',
+    category: 'voltage',
     name: 'Supply range is valid',
     description: 'Minimum supply voltage cannot be greater than maximum. Usually a unit-parsing mistake.',
     severity: 'warning',
@@ -40,6 +45,7 @@ export const PREBUILT_RULES: RuleDef[] = [
   },
   {
     id: 'prebuilt-fits-board',
+    category: 'physical',
     name: 'Component fits on board',
     description: 'Footprint of a component must fit inside the PCB or enclosure footprint (either orientation).',
     severity: 'warning',
@@ -51,6 +57,7 @@ export const PREBUILT_RULES: RuleDef[] = [
   },
   {
     id: 'prebuilt-fits-height',
+    category: 'physical',
     name: 'Component fits under enclosure height',
     description: 'Height of a component must not exceed the enclosure height.',
     severity: 'warning',

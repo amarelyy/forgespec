@@ -239,6 +239,8 @@ export interface Rule {
   project_id: string | null;
   name: string;
   description: string;
+  /** What the rule is about: voltage, current, physical, or custom for a project's own rules. */
+  category: string;
   severity: Severity;
   kind: RuleKind;
   applies_a: string;

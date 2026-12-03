@@ -7,6 +7,7 @@ import { SessionContext } from './context';
 import { Dashboard } from './Dashboard';
 import { Library } from './Library';
 import { ProjectGate, ProjectsProvider } from './projects';
+import { Rules } from './Rules';
 import { Settings } from './Settings';
 import { Shell } from './Shell';
 import { Soon } from './Soon';
@@ -46,7 +47,7 @@ export default function WorkspaceRoutes() {
         <Route element={<Shell />}>
           <Route path="dashboard" element={<Dashboard />} />
           <Route path="library/*" element={<Library />} />
-          <Route path="rules" element={<Soon page="rules" />} />
+          <Route path="rules" element={<Rules />} />
           <Route path="settings" element={<Settings />} />
           <Route path="projects/:slug" element={<ProjectGate />}>
             <Route index element={<Navigate to="bom" replace />} />
@@ -56,7 +57,7 @@ export default function WorkspaceRoutes() {
             <Route path="sub-assemblies" element={<Soon page="sub-assemblies" />} />
             <Route path="export" element={<Soon page="export" />} />
             <Route path="library/*" element={<Library />} />
-            <Route path="rules" element={<Soon page="rules" />} />
+            <Route path="rules" element={<Rules />} />
             <Route path="settings" element={<Settings />} />
           </Route>
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
