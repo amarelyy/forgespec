@@ -1,5 +1,5 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Link, Navigate, Outlet, useLocation, useParams } from 'react-router';
+import { Link, Navigate, Outlet, useLocation, useOutletContext, useParams } from 'react-router';
 import type { Project } from '../index';
 import { useSession } from './context';
 
@@ -86,6 +86,7 @@ export function ProjectGate() {
   const { slug } = useParams();
   const { find, path, refresh } = useProjects();
   const { pathname, search } = useLocation();
+  const shell = useOutletContext(); // the Shell's top bar slot: pass it on, or the board page has nothing to put its buttons in
   const project = find(slug);
   const [checked, setChecked] = useState(false);
 
@@ -96,7 +97,7 @@ export function ProjectGate() {
 
   if (project) {
     const own = path(project);
-    return slug === project.id ? <Navigate to={pathname.replace(`/projects/${slug}`, own) + search} replace /> : <Outlet />;
+    return slug === project.id ? <Navigate to={pathname.replace(`/projects/${slug}`, own) + search} replace /> : <Outlet context={shell} />;
   }
   if (!checked) return <p className="ws-wait">Loading board...</p>;
   return (

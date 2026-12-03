@@ -1,0 +1,63 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import { Route, Routes, useLocation } from 'react-router';
+import { MemoryRouter } from 'react-router';
+import { describe, expect, it, vi } from 'vitest';
+
+const user = { id: 'u1', email: 'a@b.co', name: 'Ana', created_at: '' };
+const project = { id: '2dcd0388-def4-4731-aed2-d32a579ed406', owner_id: 'u1', name: 'Projek Besar', description: '', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z', role: 'admin', metrics: { component_count: 2, estimated_cost: 1, error_count: 0 } };
+const item = (id: string, d: string, rail: string) => ({
+  id, project_id: project.id, component_id: 'c' + id, quantity: 1, unit_price: 1, unit_price_override: null, line_total: 1, supplier_url: '', designator: d, rail, notes: '', status: 'active',
+  created_at: '', updated_at: '', component: { id: 'c' + id, mpn: 'MPN' + id, manufacturer: 'M', name: 'N', category: 'other', package_type: '', datasheet_url: '', lifecycle_status: 'active', stock: 1, source: 'x', supply_risk: { level: 'none' } },
+  specs: {}, compatibility: { status: 'ok', issues: [] },
+});
+
+vi.mock('../ui/api', () => ({
+  api: {
+    isAuthenticated: true,
+    auth: { profile: async () => user, logout: async () => undefined },
+    projects: { list: async () => [project], get: async () => project },
+    bom: { list: async () => ({ items: [item('1', 'U1', '5V'), item('2', 'U2', '5V')], totals: { component_count: 2, total_quantity: 2, estimated_cost: 2, unpriced_items: 0, error_count: 0 } }) },
+    notifications: { list: async () => [] },
+  },
+}));
+
+class RO { observe() {} unobserve() {} disconnect() {} }
+// React Flow measures the canvas; jsdom has no layout, so give it the bare minimum.
+globalThis.ResizeObserver = RO as unknown as typeof ResizeObserver;
+(globalThis as { DOMMatrixReadOnly?: unknown }).DOMMatrixReadOnly = class { m22 = 1 };
+
+describe('project board route', () => {
+  const open = async (url: string) => {
+    const { default: WorkspaceRoutes } = await import('./WorkspaceRoutes');
+    render(
+      <MemoryRouter initialEntries={[url]}>
+        <WorkspaceRoutes />
+      </MemoryRouter>,
+    );
+  };
+
+  it('shows the board at /projects/<name>/bom', async () => {
+    await open('/projects/projek-besar/bom');
+    expect(await screen.findByText('Board checks', {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to projects' })).toBeInTheDocument();
+  });
+
+  it('sends an old id link to the name address', async () => {
+    const { default: WorkspaceRoutes } = await import('./WorkspaceRoutes');
+    const Where = () => <p data-testid="where">{useLocation().pathname}</p>;
+    render(
+      <MemoryRouter initialEntries={[`/projects/${project.id}/bom`]}>
+        <WorkspaceRoutes />
+        <Routes>
+          <Route path="*" element={<Where />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/projects/projek-besar/bom'), { timeout: 4000 });
+  });
+
+  it('says so when there is no such project', async () => {
+    await open('/projects/nope/bom');
+    expect(await screen.findByText('Project not found.', {}, { timeout: 4000 })).toBeInTheDocument();
+  });
+});
