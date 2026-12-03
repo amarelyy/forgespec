@@ -6,6 +6,7 @@ import { AuthDialog, AuthMode } from '../ui/AuthDialog';
 import { SessionContext } from './context';
 import { Dashboard } from './Dashboard';
 import { Library } from './Library';
+import { ProjectGate, ProjectsProvider } from './projects';
 import { Settings } from './Settings';
 import { Shell } from './Shell';
 import { Soon } from './Soon';
@@ -40,13 +41,14 @@ export default function WorkspaceRoutes() {
 
   return (
     <SessionContext.Provider value={{ api, user, setUser, logout }}>
+      <ProjectsProvider>
       <Routes>
         <Route element={<Shell />}>
           <Route path="dashboard" element={<Dashboard />} />
           <Route path="library/*" element={<Library />} />
           <Route path="rules" element={<Soon page="rules" />} />
           <Route path="settings" element={<Settings />} />
-          <Route path="projects/:id">
+          <Route path="projects/:slug" element={<ProjectGate />}>
             <Route index element={<Navigate to="bom" replace />} />
             <Route path="bom" element={<Workspace />} />
             <Route path="history" element={<Soon page="history" />} />
@@ -60,6 +62,7 @@ export default function WorkspaceRoutes() {
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Route>
       </Routes>
+      </ProjectsProvider>
     </SessionContext.Provider>
   );
 }

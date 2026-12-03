@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useOutletContext, useParams } from 'react-router';
+import { Link, useOutletContext } from 'react-router';
 import type { BomItem, BomTotals, Component, Project } from '../index';
 import { AddPart } from './AddPart';
 import { BoardCanvas } from './BoardCanvas';
@@ -10,6 +10,7 @@ import { WsIcon } from './icons';
 import { issueText, layoutBoard, nextDesignator, Point, railNames } from './layout';
 import { Modal } from './Modal';
 import { PartPanel } from './PartPanel';
+import { useProject } from './projects';
 import type { ShellContext } from './Shell';
 import { useStored } from './useStored';
 
@@ -17,7 +18,7 @@ type View = 'canvas' | 'split' | 'list';
 const VIEWS: [View, string][] = [['canvas', 'Canvas'], ['split', 'Split'], ['list', 'List']];
 
 export function Workspace() {
-  const { id } = useParams() as { id: string };
+  const id = useProject()!.id; // only rendered under ProjectGate, which has already found the project
   const { api } = useSession();
   const { actions } = useOutletContext<ShellContext>();
   const [project, setProject] = useState<Project | null>(null);
@@ -30,6 +31,8 @@ export function Workspace() {
   // Board arrangement is a personal preference, kept in this browser. Rails with parts live on the server.
   const [positions, setPositions] = useStored<Record<string, Point>>(`fs.board.${id}`, {});
   const [extraRails, setExtraRails] = useStored<string[]>(`fs.rails.${id}`, []);
+  // Wires drawn straight between two parts, so parts can be chained into a circuit. Also kept in this browser.
+  const [links, setLinks] = useStored<[string, string][]>(`fs.links.${id}`, []);
   const [layoutRun, setLayoutRun] = useState(0);
 
   const load = useCallback(() => api.bom.list(id).then(setBom), [api, id]);
@@ -50,6 +53,8 @@ export function Workspace() {
   const items = bom?.items ?? [];
   const lanes = useMemo(() => layoutBoard(bom?.items ?? [], extraRails, positions), [bom, extraRails, positions]);
   const rails = railNames(items, [...extraRails, '']);
+  const known = new Set(items.map((i) => i.id));
+  const liveLinks = links.filter(([a, b]) => known.has(a) && known.has(b)); // a removed part takes its wires with it
   const item = items.find((i) => i.id === selected) ?? null;
   const canEdit = !!project && project.role !== 'viewer';
   const problems = items.filter((i) => i.compatibility.status !== 'ok');
@@ -71,6 +76,10 @@ export function Workspace() {
     setPositions(({ [itemId]: _gone, ...rest }) => rest);
     change(() => api.bom.update(id, itemId, { rail }));
   };
+
+  const link = (a: string, b: string) =>
+    setLinks((old) => (old.some(([x, y]) => (x === a && y === b) || (x === b && y === a)) ? old : [...old, [a, b]]));
+  const unlink = (a: string, b: string) => setLinks((old) => old.filter(([x, y]) => !((x === a && y === b) || (x === b && y === a))));
 
   const add = async (c: Component, rail: string) => {
     const res = await api.bom.add(id, { component_id: c.id, rail, designator: nextDesignator(items) });
@@ -121,7 +130,10 @@ export function Workspace() {
               selected={selected}
               canEdit={canEdit}
               onSelect={setSelected}
+              links={liveLinks}
               onWire={wire}
+              onLink={link}
+              onUnlink={unlink}
               onMove={(itemId, p) => setPositions((old) => ({ ...old, [itemId]: p }))}
             />
             {!lanes.length && <p className="ws-empty">The board is empty. Add a part to start.</p>}
@@ -168,7 +180,7 @@ export function Workspace() {
           <>
             <h2>Board checks</h2>
             <p className="ws-muted">
-              {canEdit ? 'Select a part to edit it. Drag from a part port to another rail to rewire it.' : 'Select a part to inspect it. You have view only access.'}
+              {canEdit ? 'Select a part to edit it. Drag from a part port to a rail to rewire it, or to another part to wire them together. Click a wire to remove it.' : 'Select a part to inspect it. You have view only access.'}
             </p>
             {problems.length ? (
               <ul className="ws-issues">

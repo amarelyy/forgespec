@@ -12,6 +12,7 @@ import { errorText, money, useSession } from "./context";
 import { WsIcon } from "./icons";
 import { nextDesignator, railLabel } from "./layout";
 import { Modal } from "./Modal";
+import { useProject, useProjects } from "./projects";
 
 const PAGE = 25;
 type Source = "" | "api" | "custom";
@@ -393,7 +394,8 @@ function PartDetail({
 /** Adds the part to a project's BOM. Inside a project that project is preselected. */
 function AddToProject({ part }: { part: Component }) {
   const { api } = useSession();
-  const { id: current } = useParams();
+  const current = useProject()?.id;
+  const { path } = useProjects();
   const [projects, setProjects] = useState<Project[]>([]);
   const [project, setProject] = useState(current ?? "");
   const [rails, setRails] = useState<string[]>([""]);
@@ -492,7 +494,7 @@ function AddToProject({ part }: { part: Component }) {
           {message.ok && (
             <>
               {" "}
-              <Link to={`/projects/${project}/bom`}>Open the board</Link>
+              <Link to={`${path(project)}/bom`}>Open the board</Link>
             </>
           )}
         </p>
@@ -504,7 +506,9 @@ function AddToProject({ part }: { part: Component }) {
 /** Custom Part Creator (US-04): every spec is typed the way a datasheet writes it and parsed live. */
 function PartForm() {
   const { api } = useSession();
-  const { cid, id: projectId } = useParams();
+  const { cid } = useParams();
+  const inProject = useProject();
+  const { path } = useProjects();
   const navigate = useNavigate();
   const [attrs, setAttrs] = useState<AttributeDef[]>([]);
   const [form, setForm] = useState({
@@ -522,7 +526,7 @@ function PartForm() {
   const [loaded, setLoaded] = useState(!cid);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const back = projectId ? `/projects/${projectId}/library` : "/library";
+  const back = inProject ? `${path(inProject)}/library` : "/library";
 
   useEffect(() => {
     api.rules.attributes().then(

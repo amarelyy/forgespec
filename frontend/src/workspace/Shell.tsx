@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, NavLink, Outlet, useMatch } from 'react-router';
 import { LogoMark } from '../ui/Sprite';
 import { WsIcon, WsIconName } from './icons';
-import { useSession } from './context';
+import { useProjects } from './projects';
 import { NotificationBell, UserMenu } from './TopMenus';
 
 export interface ShellContext {
@@ -26,18 +26,13 @@ const GLOBAL: Item[] = [
 
 /** Top bar plus sidebar. Inside a project the sidebar adds the project tools and keeps you in the project. */
 export function Shell() {
-  const { api } = useSession();
-  const projectId = useMatch('/projects/:id/*')?.params.id;
+  const { find, path } = useProjects();
+  const project = find(useMatch('/projects/:slug/*')?.params.slug);
+  const projectId = project?.id;
   const bare = !!useMatch('/settings'); // Profile settings is a plain page: no sidebar
-  const [name, setName] = useState('');
   const [actions, setActions] = useState<HTMLElement | null>(null);
 
-  useEffect(() => {
-    setName('');
-    if (projectId) api.projects.get(projectId).then((p) => setName(p.name), () => setName('Project not found'));
-  }, [api, projectId]);
-
-  const base = projectId ? `/projects/${projectId}` : '';
+  const base = project ? path(project) : '';
   const items: Item[] = projectId ? [...PROJECT, ...GLOBAL] : [['dashboard', 'Projects', 'dashboard'], ...GLOBAL];
 
   return (
@@ -47,25 +42,25 @@ export function Shell() {
           <LogoMark />
           ForgeSpec
         </Link>
-        {projectId && (
+        {project && (
           <>
             <span className="ws-slash" aria-hidden="true">
               /
             </span>
-            <strong className="ws-project">{name}</strong>
+            <strong className="ws-project">{project?.name}</strong>
           </>
         )}
         <div className="ws-actions" ref={setActions} />
         <NotificationBell />
-        <UserMenu projectId={projectId} />
+        <UserMenu projectPath={project ? path(project) : undefined} />
       </header>
 
       {!bare && (
       <nav className="ws-side" aria-label="Workspace">
         {projectId && (
-          <Link to="/dashboard" className="ws-nav">
-            <WsIcon name="dashboard" />
-            Projects
+          <Link to="/dashboard" className="ws-nav ws-back" aria-label="Back to projects" title="Back to projects">
+            <WsIcon name="back" />
+            Back
           </Link>
         )}
         {items.map(([to, label, icon], i) => (

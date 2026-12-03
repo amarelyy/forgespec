@@ -58,7 +58,7 @@ export function NotificationBell() {
 }
 
 /** Head icon and name at the top right. Opens Profile settings and Log out; logging out always asks first. */
-export function UserMenu({ projectId }: { projectId?: string }) {
+export function UserMenu({ projectPath }: { projectPath?: string }) {
   const { user, logout } = useSession();
   const pop = usePopover();
   const [asking, setAsking] = useState(false);
@@ -77,8 +77,8 @@ export function UserMenu({ projectId }: { projectId?: string }) {
           <Link role="menuitem" to="/settings" onClick={close}>
             Profile settings
           </Link>
-          {projectId && (
-            <Link role="menuitem" to={`/projects/${projectId}/settings`} onClick={close}>
+          {projectPath && (
+            <Link role="menuitem" to={`${projectPath}/settings`} onClick={close}>
               Project settings
             </Link>
           )}

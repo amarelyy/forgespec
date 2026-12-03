@@ -1,4 +1,5 @@
-import { Link, useParams } from 'react-router';
+import { Link } from 'react-router';
+import { useProject, useProjects } from './projects';
 
 const PAGES = {
   history: ['Version History', 'Commits with author, time and summary, plus a side by side diff of two versions.'],
@@ -11,15 +12,16 @@ const PAGES = {
 } as const;
 
 export function Soon({ page }: { page: keyof typeof PAGES }) {
-  const { id } = useParams();
+  const project = useProject();
+  const { path } = useProjects();
   const [title, text] = PAGES[page];
   return (
     <section className="ws-page">
       <h1>{title}</h1>
       <p>{text}</p>
       <p className="ws-muted">This page is not built yet.</p>
-      <Link className="btn ws-sm" to={id ? `/projects/${id}/bom` : '/dashboard'}>
-        {id ? 'Back to the board' : 'Back to projects'}
+      <Link className="btn ws-sm" to={project ? `${path(project)}/bom` : '/dashboard'}>
+        {project ? 'Back to the board' : 'Back to projects'}
       </Link>
     </section>
   );

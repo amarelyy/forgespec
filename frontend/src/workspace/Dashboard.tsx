@@ -4,9 +4,11 @@ import type { Project, Template } from '../index';
 import { errorText, money, useSession } from './context';
 import { WsIcon } from './icons';
 import { Modal } from './Modal';
+import { useProjects } from './projects';
 
 export function Dashboard() {
   const { api } = useSession();
+  const { path } = useProjects();
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [error, setError] = useState('');
   const [params, setParams] = useSearchParams();
@@ -34,7 +36,7 @@ export function Dashboard() {
       <ul className="ws-cards">
         {projects?.map((p) => (
           <li key={p.id}>
-            <Link className="ws-card" to={`/projects/${p.id}/bom`}>
+            <Link className="ws-card" to={`${path(p)}/bom`}>
               <span className="ws-card-top">
                 <strong>{p.name}</strong>
                 <span className="ws-role">{p.role}</span>
@@ -59,6 +61,7 @@ export function Dashboard() {
 
 function NewProject({ onClose }: { onClose: () => void }) {
   const { api } = useSession();
+  const { path, refresh } = useProjects();
   const navigate = useNavigate();
   const [templates, setTemplates] = useState<Template[]>([]);
   const [name, setName] = useState('');
@@ -76,7 +79,7 @@ function NewProject({ onClose }: { onClose: () => void }) {
     setBusy(true);
     try {
       const p = await api.projects.create({ name: name.trim(), description, template_id: template || undefined });
-      navigate(`/projects/${p.id}/bom`);
+      navigate(`${path(p, await refresh())}/bom`);
     } catch (err) {
       setError(errorText(err));
       setBusy(false);

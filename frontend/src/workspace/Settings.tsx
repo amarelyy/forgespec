@@ -1,5 +1,5 @@
 import { FormEvent, ReactNode, useEffect, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import type {
   AuditEntry,
   Backup,
@@ -10,6 +10,7 @@ import type {
 } from "../index";
 import { errorText, useSession } from "./context";
 import { Modal } from "./Modal";
+import { useProject, useProjects } from "./projects";
 
 const ROLES: Role[] = ["viewer", "editor", "admin"];
 const when = (iso: string) =>
@@ -27,7 +28,7 @@ type Tab = { id: string; label: string; render: () => ReactNode };
  */
 export function Settings() {
   const { api } = useSession();
-  const { id } = useParams();
+  const id = useProject()?.id;
   const [params, setParams] = useSearchParams();
   const [project, setProject] = useState<Project | null>(null);
 
@@ -116,6 +117,10 @@ function Profile() {
     form: "name" | "password";
   } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState(false);
+  const shown = name.trim() || user.name;
+  const initials = shown.split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+  const strength = passwordStrength(next);
 
   const save = async (e: FormEvent, form: "name" | "password") => {
     e.preventDefault();
@@ -151,7 +156,18 @@ function Profile() {
     );
 
   return (
-    <div className="set-stack">
+    <div className="pf">
+      <div className="pf-hero">
+        <span className="pf-avatar" aria-hidden="true">
+          {initials}
+        </span>
+        <div>
+          <strong>{shown}</strong>
+          <span className="ws-muted">{user.email}</span>
+        </div>
+      </div>
+
+      <div className="pf-grid">
       <form className="ws-form set-card" onSubmit={(e) => save(e, "name")}>
         <h2>Account</h2>
         <label>
@@ -181,7 +197,7 @@ function Profile() {
         <label>
           Current password
           <input
-            type="password"
+            type={show ? "text" : "password"}
             autoComplete="current-password"
             value={current}
             onChange={(e) => setCurrent(e.target.value)}
@@ -191,7 +207,7 @@ function Profile() {
         <label>
           New password
           <input
-            type="password"
+            type={show ? "text" : "password"}
             autoComplete="new-password"
             minLength={8}
             value={next}
@@ -199,6 +215,19 @@ function Profile() {
             required
           />
           <small className="ws-muted">At least 8 characters.</small>
+        </label>
+        <div className="pf-meter" data-level={strength.level} aria-live="polite">
+          <span className="pf-bar" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+            <i />
+          </span>
+          <small>{next ? strength.label : "Strength shows as you type."}</small>
+        </div>
+        <label className="pf-show">
+          <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} />
+          Show passwords
         </label>
         {note("password")}
         <button
@@ -209,13 +238,29 @@ function Profile() {
           Change password
         </button>
       </form>
+      </div>
     </div>
   );
+}
+
+/** A rough guide, not a rule: the server only requires 8 characters. */
+function passwordStrength(pw: string): { level: number; label: string } {
+  if (!pw) return { level: 0, label: "" };
+  const score =
+    (pw.length >= 8 ? 1 : 0) +
+    (pw.length >= 12 ? 1 : 0) +
+    (/[a-z]/.test(pw) && /[A-Z]/.test(pw) ? 1 : 0) +
+    (/\d/.test(pw) ? 1 : 0) +
+    (/[^A-Za-z0-9]/.test(pw) ? 1 : 0);
+  if (pw.length < 8) return { level: 1, label: "Too short" };
+  const level = Math.min(4, Math.max(2, score - 1));
+  return { level, label: ["", "", "Okay", "Good", "Strong"][level]! };
 }
 
 /** The notification list. Lives in the bell's dropdown; `onUnread` keeps the bell's dot in step. */
 export function Notifications({ onUnread }: { onUnread?: (count: number) => void }) {
   const { api } = useSession();
+  const { path } = useProjects();
   const [items, setItems] = useState<Notification[] | null>(null);
   const [error, setError] = useState("");
 
@@ -280,7 +325,7 @@ export function Notifications({ onUnread }: { onUnread?: (count: number) => void
               {n.project_id && (
                 <Link
                   className="ws-link"
-                  to={`/projects/${n.project_id}/bom`}
+                  to={`${path(n.project_id)}/bom`}
                   onClick={() => read(n)}
                 >
                   Open project
