@@ -32,8 +32,8 @@ export function Hero({ onGuest }: Props) {
   activeRef.current = active;
   const prevOffset = useRef<number[]>([]);
 
-  // The wheel only turns while the pointer is over it and the user scrolls. At the first or last item the
-  // scroll is left alone, so the page can still move and nobody gets stuck on the hero.
+  // The wheel only turns while the pointer is over it and the user scrolls, and it loops: after the last item
+  // comes the first again. Scrolling with the pointer anywhere else on the hero still moves the page.
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -42,8 +42,7 @@ export function Hero({ onGuest }: Props) {
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey || !e.deltaY) return; // pinch zoom and sideways scrolling are not ours
       if (e.timeStamp - lastTurn < TURN_MS) return e.preventDefault();
-      const next = activeRef.current + Math.sign(e.deltaY);
-      if (next < 0 || next >= n) return;
+      const next = (activeRef.current + Math.sign(e.deltaY) + n) % n; // endless: past the last item it comes back to the first
       e.preventDefault();
       travelled += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY; // some browsers count lines, not pixels
       if (Math.abs(travelled) < TURN_PX) return;

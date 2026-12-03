@@ -374,7 +374,7 @@ describe('hero features', () => {
 });
 
 describe('hero wheel scrolling', () => {
-  it('turns only when scrolled over, and lets the page scroll past the first and last item', () => {
+  it('turns only when scrolled over, and loops from the last item back to the first', () => {
     render(<App api={fakeApi(vi.fn())} />);
     const list = screen.getByRole('list', { name: 'What you can do' });
     const item = (name: string) => within(list).getByRole('button', { name });
@@ -385,7 +385,6 @@ describe('hero wheel scrolling', () => {
       return event.defaultPrevented;
     };
 
-    expect(scroll(-100, 1000)).toBe(false); // already at the first item
     expect(scroll(100, 2000)).toBe(true);
     expect(item('Check')).toHaveAttribute('aria-expanded', 'true');
     expect(scroll(100, 2100)).toBe(true); // same swipe: held, no second step
@@ -393,9 +392,10 @@ describe('hero wheel scrolling', () => {
     scroll(100, 3000);
     scroll(100, 4000);
     expect(item('Export')).toHaveAttribute('aria-expanded', 'true');
-    expect(scroll(100, 5000)).toBe(false); // last item: the page scrolls on
-    scroll(-100, 6000);
-    expect(item('Versions')).toHaveAttribute('aria-expanded', 'true');
+    expect(scroll(100, 5000)).toBe(true); // past the last item: back to the first
+    expect(item('Search')).toHaveAttribute('aria-expanded', 'true');
+    scroll(-100, 6000); // and backwards from the first to the last
+    expect(item('Export')).toHaveAttribute('aria-expanded', 'true');
   });
 });
 

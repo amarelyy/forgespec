@@ -4,6 +4,8 @@
  *   The path through the 3.3 V regulator to the MCU lights blue; the path that runs 5 V straight into the
  *   3.3 V BME280 turns red and the sensor pulses. This is the headline's story.
  * Animation 2 (on scroll): while the hero scrolls away, the board tilts back, sinks and fades.
+ * Animation 3 (idle): after the intro the board slowly turns a full 360 degrees on its own, and sways gently.
+ *   It slows while a part is hovered, pauses while dragged, and is off for reduced motion.
  * Drag to turn the board any way, including upside down to see the solder joints underneath.
  * Hovering (or tapping) any part or wire shows what it is; the MCU, the 5 V regulator and the sensor also navigate (onPick).
  * Returns a cleanup function (StrictMode safe), like the other motion modules.
@@ -812,6 +814,14 @@ export function initHeroBoard(container: HTMLElement, { reduce, onPick, onReady 
   const base = new THREE.Quaternion();
   let ready = false;
 
+  // Showcase spin: once the intro has landed the board slowly turns a full circle by itself, over and over.
+  // It eases in, is a little slower while it faces the viewer (so the headline-side view stays readable),
+  // and sways gently as it goes. Hovering a part slows it so the pop-up is easy to reach; dragging pauses it.
+  const AUTO_START = 3.2; // seconds: after the intro and the red sensor warning have played
+  const AUTO_PERIOD = 21; // seconds for one full turn at an even pace
+  const auto = { angle: 0, clock: 0, gain: 0 };
+  const autoQ = new THREE.Quaternion();
+
   const frame = (now: number) => {
     raf = 0;
     if (start < 0) start = now;
@@ -866,8 +876,18 @@ export function initHeroBoard(container: HTMLElement, { reduce, onPick, onReady 
         vel.y *= decay;
       } else if (now - lastTurn > 2600) spin.slerp(REST, 1 - Math.exp(-3.5 * dt));
     } else if (!drag && now - lastTurn > 2600) spin.copy(REST);
-    euler.set(-0.06 + s * 0.55 + pointer.y * 0.06, -0.42 + pointer.x * 0.12 + s * 0.25, 0);
-    root.quaternion.copy(spin).multiply(base.setFromEuler(euler));
+    // Showcase spin. Gain glides between 0 (paused) and 1 (full speed) so starts and stops are never abrupt.
+    const idle = !drag && now - lastTurn > 2600 && Math.abs(vel.x) + Math.abs(vel.y) < 0.05;
+    const gainTarget = reduce || t < AUTO_START || !idle ? 0 : hovered ? 0.18 : 1;
+    auto.gain += (gainTarget - auto.gain) * (1 - Math.exp(-1.6 * dt));
+    const omega = ((Math.PI * 2) / AUTO_PERIOD) * (1 - 0.45 * Math.cos(auto.angle)); // slowest when facing the viewer
+    auto.angle = (auto.angle + omega * auto.gain * dt) % (Math.PI * 2);
+    auto.clock += dt * auto.gain;
+    const sway = Math.sin(auto.clock * 0.42) * 0.09 * auto.gain; // slow nod, scaled out when paused
+    autoQ.setFromAxisAngle(AXIS.y, auto.angle);
+
+    euler.set(-0.06 + s * 0.55 + pointer.y * 0.06 + sway, -0.42 + pointer.x * 0.12 + s * 0.25, 0);
+    root.quaternion.copy(spin).multiply(autoQ).multiply(base.setFromEuler(euler));
     root.position.y = -s * 1.6;
     root.scale.setScalar(1 - s * 0.18);
     canvas.style.opacity = String(1 - s * 0.85);
