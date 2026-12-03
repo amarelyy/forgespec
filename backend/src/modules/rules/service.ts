@@ -10,6 +10,7 @@ export interface RuleRow extends RuleDef {
   project_id: string | null;
   enabled: boolean;
   builtin: boolean;
+  created_by: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -52,8 +53,55 @@ export const listPrebuiltRules = (q: Queryable) =>
 export const listCustomRules = (q: Queryable, projectId: string) =>
   many<RuleRow>(q, 'select * from rules where project_id = $1 order by created_at, id', [projectId]);
 
-export const listEffectiveRules = (q: Queryable, projectId: string) =>
-  many<RuleRow>(q, 'select * from rules where (project_id is null or project_id = $1) and enabled = true order by builtin desc, created_at, id', [projectId]);
+/** On or off in a project: a project_rules row decides; without one, built-in rules and the project's own rules are on. */
+export const activeIn = (r: Pick<RuleRow, 'id' | 'builtin' | 'project_id'>, projectId: string, links: Map<string, boolean>) =>
+  links.get(r.id) ?? (r.builtin || r.project_id === projectId);
+
+const linksOf = async (q: Queryable, projectId: string) =>
+  new Map((await many<{ rule_id: string; enabled: boolean }>(q, 'select rule_id, enabled from project_rules where project_id = $1', [projectId])).map((l) => [l.rule_id, l.enabled]));
+
+/**
+ * The rules a project can see, each marked active or not: built-in rules, rules made in the project, rules ticked for
+ * it from anyone's library, and (when `userId` is given) the rest of that user's own library.
+ */
+export async function rulesForProject(q: Queryable, projectId: string, userId?: string): Promise<(RuleRow & { active: boolean })[]> {
+  const links = await linksOf(q, projectId);
+  const all = await many<RuleRow>(q, 'select * from rules order by builtin desc, created_at, id');
+  return all
+    .filter((r) => r.builtin || r.project_id === projectId || links.has(r.id) || (userId && r.created_by === userId))
+    .map((r) => ({ ...r, active: activeIn(r, projectId, links) }));
+}
+
+export const listEffectiveRules = async (q: Queryable, projectId: string) =>
+  (await rulesForProject(q, projectId)).filter((r) => r.active && r.enabled);
+
+/** A user's rule library: built-in rules and the rules they made, each with the ids of their projects that use it. */
+export async function ruleLibrary(q: Queryable, userId: string) {
+  const projects = await many<{ project_id: string }>(q, 'select project_id from project_members where user_id = $1', [userId]);
+  const links = await many<{ project_id: string; rule_id: string; enabled: boolean }>(
+    q,
+    'select pr.project_id, pr.rule_id, pr.enabled from project_rules pr join project_members m on m.project_id = pr.project_id where m.user_id = $1',
+    [userId],
+  );
+  const byProject = new Map(projects.map((p) => [p.project_id, new Map<string, boolean>()]));
+  for (const l of links) byProject.get(l.project_id)?.set(l.rule_id, l.enabled);
+  const rules = await many<RuleRow>(q, 'select * from rules where builtin = true or created_by = $1 order by builtin desc, created_at, id', [userId]);
+  return rules.map((r) => ({ ...r, project_ids: projects.map((p) => p.project_id).filter((pid) => activeIn(r, pid, byProject.get(pid)!)) }));
+}
+
+/** Tick or untick a rule for a project. */
+export async function setRuleActive(q: Queryable, projectId: string, ruleId: string, active: boolean) {
+  await q.query('delete from project_rules where project_id = $1 and rule_id = $2', [projectId, ruleId]);
+  await q.query('insert into project_rules (project_id, rule_id, enabled) values ($1,$2,$3)', [projectId, ruleId, active]);
+}
+
+/** Projects where a rule is on right now, so they can be checked again when it changes or goes. */
+export async function projectsUsing(q: Queryable, rule: Pick<RuleRow, 'id' | 'builtin' | 'project_id'>) {
+  const links = await many<{ project_id: string; enabled: boolean }>(q, 'select project_id, enabled from project_rules where rule_id = $1', [rule.id]);
+  const ids = new Set(links.filter((l) => l.enabled).map((l) => l.project_id));
+  if (rule.project_id && !links.some((l) => l.project_id === rule.project_id && !l.enabled)) ids.add(rule.project_id);
+  return [...ids];
+}
 
 export function summarize(results: EvaluationResult[]): EvaluationSummary {
   const s: EvaluationSummary = { errors: 0, warnings: 0, passed: 0, skipped: 0 };
@@ -162,6 +210,18 @@ export async function createCustomRule(q: Queryable, projectId: string, userId: 
     `insert into rules (id, project_id, name, description, severity, kind, applies_a, applies_b, formula, enabled, builtin, created_by, category)
      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,false,$11,$12) returning *`,
     [newId(), projectId, input.name, input.description ?? '', input.severity, input.kind, input.applies_a ?? '', input.applies_b ?? '', input.formula, input.enabled ?? true, userId, input.category?.trim() || 'custom'],
+  );
+  return rows[0];
+}
+
+/** A rule in the user's library, not used by any project until it is ticked for one. */
+export async function createLibraryRule(q: Queryable, userId: string, input: RuleInput) {
+  assertValid(input);
+  const rows = await many<RuleRow>(
+    q,
+    `insert into rules (id, project_id, name, description, severity, kind, applies_a, applies_b, formula, enabled, builtin, created_by, category)
+     values ($1,null,$2,$3,$4,$5,$6,$7,$8,$9,false,$10,$11) returning *`,
+    [newId(), input.name, input.description ?? '', input.severity, input.kind, input.applies_a ?? '', input.applies_b ?? '', input.formula, input.enabled ?? true, userId, input.category?.trim() || 'custom'],
   );
   return rows[0];
 }

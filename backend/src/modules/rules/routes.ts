@@ -3,17 +3,25 @@ import { z } from 'zod';
 import { AppContext } from '../../context';
 import { audit } from '../audit/service';
 import { projectAccess, requireAuth, userId } from '../../middleware/auth';
+import { forbidden, notFound, unprocessable } from '../../lib/errors';
+import { one } from '../../db/pool';
 import { parse } from '../../lib/validate';
 import { ATTRIBUTES } from '../components/attributes';
 import { notifyAfterEvaluation } from '../bom/service';
 import {
   checkRule,
   createCustomRule,
+  createLibraryRule,
   deleteCustomRule,
   evaluateProject,
   getReport,
   listCustomRules,
   listPrebuiltRules,
+  projectsUsing,
+  RuleRow,
+  ruleLibrary,
+  rulesForProject,
+  setRuleActive,
   updateCustomRule,
 } from './service';
 
@@ -54,10 +62,78 @@ export function rulesRoutes(ctx: AppContext) {
     });
   });
 
+  // ---- the user's rule library (Rules in the main menu) ----
+  r.get('/rules/library', requireAuth, async (req, res) => {
+    res.json({ rules: await ruleLibrary(db, userId(req)) });
+  });
+
+  r.post('/rules/validate', requireAuth, (req, res) => {
+    const errors = checkRule(parse(ruleBody, req.body));
+    res.json({ valid: errors.length === 0, errors });
+  });
+
+  // Made here, a rule is used by no project until it is ticked for one.
+  r.post('/rules', requireAuth, async (req, res) => {
+    const rule = await createLibraryRule(db, userId(req), parse(ruleBody, req.body));
+    res.status(201).json({ rule: { ...rule, project_ids: [] } });
+  });
+
+  const ownRule = async (ruleId: string, uid: string) => {
+    const rule = await one<RuleRow>(db, 'select * from rules where id = $1', [ruleId]);
+    if (!rule) throw notFound('Rule', 'RULE_NOT_FOUND');
+    if (rule.builtin || rule.created_by !== uid) throw forbidden('Only the person who made a rule can change or delete it');
+    return rule;
+  };
+  const recheck = async (projectIds: string[], uid: string, why: string) => {
+    for (const pid of projectIds) {
+      const evaluation = await db.tx((q) => evaluateProject(q, pid));
+      await notifyAfterEvaluation(ctx, pid, uid, evaluation, why, false);
+    }
+  };
+
+  r.put('/rules/:ruleId', requireAuth, async (req, res) => {
+    const current = await ownRule(req.params.ruleId as string, userId(req));
+    const input = parse(ruleBody.partial(), req.body);
+    const rule = await db.tx(async (q) => {
+      const merged = { ...current, ...input };
+      const errors = checkRule(merged);
+      if (errors.length) throw unprocessable('INVALID_FORMULA', errors[0], errors);
+      return (await q.query(
+        `update rules set name=$2, description=$3, severity=$4, kind=$5, applies_a=$6, applies_b=$7, formula=$8, category=$9, updated_at=now() where id=$1 returning *`,
+        [current.id, merged.name, merged.description ?? '', merged.severity, merged.kind, merged.applies_a ?? '', merged.applies_b ?? '', merged.formula, (merged.category ?? '').trim() || 'custom'],
+      )).rows[0];
+    });
+    await recheck(await projectsUsing(db, current), userId(req), `Rule "${rule.name}" changed`);
+    res.json({ rule });
+  });
+
+  r.delete('/rules/:ruleId', requireAuth, async (req, res) => {
+    const rule = await ownRule(req.params.ruleId as string, userId(req));
+    const using = await projectsUsing(db, rule);
+    await db.query('delete from rules where id = $1', [rule.id]);
+    await recheck(using, userId(req), `Rule "${rule.name}" deleted`);
+    res.status(204).end();
+  });
+
   // ---- per project ----
   r.get('/projects/:id/rules', viewer, async (req, res) => {
-    const [prebuilt, custom] = await Promise.all([listPrebuiltRules(db), listCustomRules(db, req.params.id as string)]);
-    res.json({ prebuilt, custom });
+    const all = await rulesForProject(db, req.params.id as string, userId(req));
+    res.json({ prebuilt: all.filter((x) => x.builtin), custom: all.filter((x) => !x.builtin) });
+  });
+
+  // Tick or untick a rule for this project, then check the board again.
+  r.put('/projects/:id/rules/:ruleId/active', editor, async (req, res) => {
+    const projectId = req.params.id as string;
+    const { active } = parse(z.object({ active: z.boolean() }), req.body);
+    const visible = (await rulesForProject(db, projectId, userId(req))).find((x) => x.id === req.params.ruleId);
+    if (!visible) throw notFound('Rule', 'RULE_NOT_FOUND');
+    const evaluation = await db.tx(async (q) => {
+      await setRuleActive(q, projectId, visible.id, active);
+      await audit(q, { projectId, userId: userId(req), action: active ? 'rule.enable' : 'rule.disable', entity: 'rule', entityId: visible.id, detail: { name: visible.name } });
+      return evaluateProject(q, projectId);
+    });
+    await notifyAfterEvaluation(ctx, projectId, userId(req), evaluation, `Rule "${visible.name}" turned ${active ? 'on' : 'off'}`, false);
+    res.json({ summary: evaluation.summary, report: await getReport(db, projectId) });
   });
 
   r.post('/projects/:id/rules/custom/validate', editor, (req, res) => {

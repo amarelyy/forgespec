@@ -22,7 +22,7 @@ vi.mock('../ui/api', () => ({
       }),
       evaluate: async () => ({ summary: {}, report: { summary: { errors: 0, warnings: 0, passed: 1, skipped: 0 }, errors: [], warnings: [], passed: [], skipped: [], evaluated_at: '' } }),
       builderMeta: async () => ({ attributes: [{ key: 'quantity', label: 'Quantity', type: 'number', group: 'item', description: '' }], kinds: [], functions: ['abs(x)'], operators: [] }),
-      validate: async () => ({ valid: true, errors: [] }),
+      check: async () => ({ valid: true, errors: [] }),
       createCustom: state.create,
     },
   },

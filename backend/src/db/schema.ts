@@ -111,6 +111,15 @@ create table if not exists rules (
 
 alter table rules add column if not exists category text not null default 'custom';
 
+-- Which rules a project uses. A row overrides the default: built-in rules and rules made inside a project are on
+-- there unless switched off; a rule from someone's library is off until it is ticked for the project.
+create table if not exists project_rules (
+  project_id text not null references projects(id) on delete cascade,
+  rule_id text not null references rules(id) on delete cascade,
+  enabled boolean not null default true,
+  primary key (project_id, rule_id)
+);
+
 create table if not exists evaluation_results (
   id text primary key,
   project_id text not null references projects(id) on delete cascade,

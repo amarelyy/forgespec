@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import type { CompatibilityReport, ReportEntry, Rule, RuleBuilderMeta, RuleKind, Severity } from '../index';
+import type { CompatibilityReport, Project, ReportEntry, Rule, RuleBuilderMeta, RuleInput, RuleKind, Severity } from '../index';
 import { errorText, useSession } from './context';
 import { Modal } from './Modal';
 import { useProject, useProjects } from './projects';
@@ -47,10 +47,45 @@ function Result({ entries, path }: { entries: ReportEntry[]; path: string }) {
   return <div className="rl-result"><span className="ws-muted">Not checked yet.</span></div>;
 }
 
-function RuleCard({ rule, entries, path, onDelete }: { rule: Rule; entries?: ReportEntry[]; path: string; onDelete?: () => void }) {
-  const [sure, setSure] = useState(false);
+/** The library view: tick the projects that should use this rule. */
+function UsedIn({ rule, projects, onToggle }: { rule: Rule; projects: Project[]; onToggle: (projectId: string, on: boolean) => void }) {
+  const used = new Set(rule.project_ids ?? []);
+  if (!projects.length) return null;
   return (
-    <li className="rl-card">
+    <details className="rl-used">
+      <summary>
+        Used in {used.size} of {projects.length} {projects.length === 1 ? 'project' : 'projects'}
+      </summary>
+      <ul>
+        {projects.map((p) => (
+          <li key={p.id}>
+            <label title={p.role === 'viewer' ? 'You can only view this project' : undefined}>
+              <input type="checkbox" checked={used.has(p.id)} disabled={p.role === 'viewer'} onChange={(e) => onToggle(p.id, e.target.checked)} /> {p.name}
+            </label>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+interface CardProps {
+  rule: Rule;
+  entries?: ReportEntry[];
+  path: string;
+  onDelete?: () => void;
+  /** In a project: switch the rule on or off for it. */
+  onActive?: (on: boolean) => void;
+  /** In the library: the projects that can use it. */
+  projects?: Project[];
+  onToggle?: (projectId: string, on: boolean) => void;
+}
+
+function RuleCard({ rule, entries, path, onDelete, onActive, projects, onToggle }: CardProps) {
+  const [sure, setSure] = useState(false);
+  const off = rule.active === false;
+  return (
+    <li className={`rl-card${off ? ' is-off' : ''}`}>
       <div className="rl-head">
         <strong>{rule.name}</strong>
         <span className={rule.severity === 'error' ? 'pill p-err' : 'pill p-warn'}>{rule.severity === 'error' ? 'Error' : 'Warning'}</span>
@@ -60,7 +95,13 @@ function RuleCard({ rule, entries, path, onDelete }: { rule: Rule; entries?: Rep
         <span className="ws-role">{KIND[rule.kind]}</span>
         <code title="The formula the check runs">{rule.formula}</code>
       </div>
-      {entries && <Result entries={entries} path={path} />}
+      {rule.active !== undefined && (
+        <label className="rl-on">
+          <input type="checkbox" checked={!off} disabled={!onActive} onChange={(e) => onActive?.(e.target.checked)} /> Used in this project
+        </label>
+      )}
+      {entries && !off && <Result entries={entries} path={path} />}
+      {projects && onToggle && <UsedIn rule={rule} projects={projects} onToggle={onToggle} />}
       {onDelete && (
         <div className="rl-acts">
           {sure ? (
@@ -86,9 +127,8 @@ function RuleCard({ rule, entries, path, onDelete }: { rule: Rule; entries?: Rep
 
 const NEW_GROUP = '__new';
 
-function AddRule({ groups, onClose, onSaved }: { groups: string[]; onClose: () => void; onSaved: () => void }) {
+function AddRule({ groups, note, onClose, onCreate }: { groups: string[]; note: string; onClose: () => void; onCreate: (input: RuleInput) => Promise<unknown> }) {
   const { api } = useSession();
-  const project = useProject()!;
   const [meta, setMeta] = useState<RuleBuilderMeta | null>(null);
   const [group, setGroup] = useState(groups[0] ?? NEW_GROUP);
   const [fresh, setFresh] = useState('');
@@ -123,7 +163,7 @@ function AddRule({ groups, onClose, onSaved }: { groups: string[]; onClose: () =
   const check = async () => {
     setError('');
     try {
-      const r = await api.rules.validate(project.id, input());
+      const r = await api.rules.check(input());
       setValid(r.valid);
       setProblems(r.errors);
     } catch (e) {
@@ -135,8 +175,7 @@ function AddRule({ groups, onClose, onSaved }: { groups: string[]; onClose: () =
     setBusy(true);
     setError('');
     try {
-      await api.rules.createCustom(project.id, input());
-      onSaved();
+      await onCreate(input());
       onClose();
     } catch (err) {
       setError(errorText(err));
@@ -148,6 +187,7 @@ function AddRule({ groups, onClose, onSaved }: { groups: string[]; onClose: () =
   return (
     <Modal title="Add a rule" onClose={onClose}>
       <form className="ws-form rl-form" onSubmit={save}>
+        <p className="ws-muted">{note}</p>
         <label>
           Group
           <select value={group} onChange={(e) => setGroup(e.target.value)}>
@@ -243,9 +283,9 @@ function AddRule({ groups, onClose, onSaved }: { groups: string[]; onClose: () =
  * it found on this board's actual parts, and editors can add their own rules under any group, new names included.
  */
 export function Rules({ embedded = false, report: given, onChanged }: { embedded?: boolean; report?: CompatibilityReport | null; onChanged?: () => void } = {}) {
-  const { api } = useSession();
+  const { api, user } = useSession();
   const project = useProject();
-  const { path } = useProjects();
+  const { path, projects } = useProjects();
   const [rules, setRules] = useState<Rule[] | null>(null);
   const [own, setReport] = useState<CompatibilityReport | null>(null);
   // Inside the Compatibility Report the page's own report is used, so both always agree.
@@ -255,7 +295,7 @@ export function Rules({ embedded = false, report: given, onChanged }: { embedded
   const [only, setOnly] = useState<string>('all');
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
-  const canEdit = !!project && project.role !== 'viewer';
+  const canEdit = project ? project.role !== 'viewer' : true; // anyone can add to their own library
 
   const load = useCallback(async () => {
     setError('');
@@ -264,7 +304,7 @@ export function Rules({ embedded = false, report: given, onChanged }: { embedded
         const [r, rep] = await Promise.all([api.rules.forProject(project.id), embedded ? null : api.rules.report(project.id).catch(() => null)]);
         setRules([...r.prebuilt, ...r.custom]);
         if (!embedded) setReport(rep);
-      } else setRules(await api.rules.prebuilt());
+      } else setRules(await api.rules.library());
     } catch (e) {
       setError(errorText(e));
     }
@@ -287,10 +327,28 @@ export function Rules({ embedded = false, report: given, onChanged }: { embedded
       setBusy(false);
     }
   };
-  const remove = async (rule: Rule) => {
-    if (!project) return;
+  // Switch a rule on or off for one project; the board there is checked again.
+  const toggle = async (rule: Rule, projectId: string, on: boolean) => {
+    setError('');
+    setRules((rs) => rs?.map((r) => (r.id !== rule.id ? r : project ? { ...r, active: on } : { ...r, project_ids: on ? [...(r.project_ids ?? []), projectId] : (r.project_ids ?? []).filter((x) => x !== projectId) })) ?? null);
     try {
-      await api.rules.removeCustom(project.id, rule.id);
+      const out = await api.rules.setActive(projectId, rule.id, on);
+      if (project && !embedded) setReport(out.report);
+      onChanged?.();
+    } catch (e) {
+      setError(errorText(e));
+      void load();
+    }
+  };
+  const create = async (input: RuleInput) => {
+    if (project) await api.rules.createCustom(project.id, input);
+    else await api.rules.createLibrary(input);
+    await load();
+    onChanged?.();
+  };
+  const remove = async (rule: Rule) => {
+    try {
+      await api.rules.removeLibrary(rule.id);
       await load();
       onChanged?.();
     } catch (e) {
@@ -348,7 +406,7 @@ export function Rules({ embedded = false, report: given, onChanged }: { embedded
       <p className="ws-muted">
         {project
           ? 'Every time the parts list changes, these checks run on this board\'s actual parts, rails included. Each rule shows what it found.'
-          : 'Open a project to see how these checks do on its parts, and to add your own rules.'}
+          : 'Every rule you can use. Rules you add here go into your library: tick the projects that should use them. A rule added from a project\'s checks page is on in that project and shows up here too.'}
       </p>
       {report && project && !embedded && (
         <p className="rl-summary" role="status">
@@ -384,17 +442,33 @@ export function Rules({ embedded = false, report: given, onChanged }: { embedded
             {g.rules.length ? (
               <ul className="rl-list">
                 {g.rules.map((r) => (
-                  <RuleCard key={r.id} rule={r} path={project ? path(project) : ''} entries={project ? byRule.get(r.id) ?? [] : undefined} onDelete={canEdit && !r.builtin ? () => remove(r) : undefined} />
+                  <RuleCard
+                    key={r.id}
+                    rule={r}
+                    path={project ? path(project) : ''}
+                    entries={project ? byRule.get(r.id) ?? [] : undefined}
+                    onDelete={!r.builtin && r.created_by === user.id ? () => remove(r) : undefined}
+                    onActive={project && canEdit ? (on) => toggle(r, project.id, on) : undefined}
+                    projects={project ? undefined : projects}
+                    onToggle={project ? undefined : (pid, on) => toggle(r, pid, on)}
+                  />
                 ))}
               </ul>
             ) : (
-              <p className="ws-muted">No custom rules in this project yet.{canEdit && ' Use Add rule to write one.'}</p>
+              <p className="ws-muted">No rules of your own yet.{canEdit && ' Use Add rule to write one.'}</p>
             )}
           </section>
         ))}
       {rules && !groups.some((g) => g.rules.length) && query && <p className="ws-muted">No rule matches "{query}".</p>}
 
-      {adding && <AddRule groups={groupNames} onClose={() => setAdding(false)} onSaved={() => (void load(), onChanged?.())} />}
+      {adding && (
+        <AddRule
+          groups={groupNames}
+          note={project ? `It is used in ${project.name} right away and is added to your rule library.` : 'It goes into your rule library. Tick the projects that should use it afterwards.'}
+          onClose={() => setAdding(false)}
+          onCreate={create}
+        />
+      )}
     </section>
   );
 }

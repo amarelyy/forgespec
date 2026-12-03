@@ -93,6 +93,47 @@ describe('ForgeSpec API: user stories end to end', () => {
     expect(listed.prebuilt.map((r: { category: string }) => r.category)).toContain('thermal');
   });
 
+  it('rule library: rules made in the main menu are off until ticked for a project', async () => {
+    const { signup, as } = await testApp();
+    const u = await signup();
+    const c = as(u.token);
+    const a = (await c.post('/projects').send({ name: 'Plane' })).body.project;
+    const b = (await c.post('/projects').send({ name: 'Boat' })).body.project;
+    await c.post(`/projects/${a.id}/components`).send({ mpn: 'SG90' });
+
+    const made = await c.post('/rules').send({ name: 'Lots of parts', category: 'Aerodynamics', severity: 'warning', kind: 'single', formula: 'a.quantity >= 5' });
+    expect(made.status).toBe(201);
+    const id = made.body.rule.id;
+    let lib = (await c.get('/rules/library')).body.rules;
+    expect(lib.find((r: any) => r.id === id).project_ids).toEqual([]);
+    expect(lib.find((r: any) => r.builtin).project_ids.sort()).toEqual([a.id, b.id].sort()); // built-in rules are on everywhere
+
+    // Not used yet, so it finds nothing on the board.
+    expect((await c.get(`/projects/${a.id}/compatibility/report`)).body.warnings.some((w: any) => w.rule_id === id)).toBe(false);
+    const on = await c.put(`/projects/${a.id}/rules/${id}/active`).send({ active: true });
+    expect(on.status).toBe(200);
+    expect(on.body.report.warnings.some((w: any) => w.rule_id === id)).toBe(true);
+    lib = (await c.get('/rules/library')).body.rules;
+    expect(lib.find((r: any) => r.id === id).project_ids).toEqual([a.id]);
+    expect((await c.get(`/projects/${a.id}/rules`)).body.custom.find((r: any) => r.id === id).active).toBe(true);
+    expect((await c.get(`/projects/${b.id}/rules`)).body.custom.find((r: any) => r.id === id).active).toBe(false);
+
+    // A built-in rule can be switched off for one project.
+    const builtin = lib.find((r: any) => r.builtin).id;
+    await c.put(`/projects/${b.id}/rules/${builtin}/active`).send({ active: false });
+    expect((await c.get('/rules/library')).body.rules.find((r: any) => r.id === builtin).project_ids).toEqual([a.id]);
+
+    // A rule made inside a project is on there and is in the library too.
+    const local = (await c.post(`/projects/${b.id}/rules/custom`).send({ name: 'Boat only', severity: 'warning', kind: 'single', formula: 'a.quantity >= 1' })).body.rule;
+    expect((await c.get('/rules/library')).body.rules.find((r: any) => r.id === local.id).project_ids).toEqual([b.id]);
+
+    // Only the maker can delete; deleting checks the boards again.
+    const other = await signup('Other');
+    expect((await as(other.token).delete(`/rules/${id}`)).status).toBe(403);
+    expect((await c.delete(`/rules/${id}`)).status).toBe(204);
+    expect((await c.get(`/projects/${a.id}/compatibility/report`)).body.warnings.some((w: any) => w.rule_id === id)).toBe(false);
+  });
+
   it('US-07: commits, history and diff including the uncommitted working copy', async () => {
     const { signup, as } = await testApp();
     const u = await signup();

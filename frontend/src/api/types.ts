@@ -250,6 +250,12 @@ export interface Rule {
   builtin: boolean;
   created_at: string;
   updated_at: string;
+  /** Who made it; built-in rules have none. */
+  created_by?: string | null;
+  /** In a project's list: whether this project uses it. */
+  active?: boolean;
+  /** In the rule library: the user's projects that use it. */
+  project_ids?: string[];
 }
 
 export interface RuleInput {

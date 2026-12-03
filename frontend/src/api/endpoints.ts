@@ -113,6 +113,15 @@ export function createEndpoints(http: HttpClient) {
     evaluate: (projectId: string) =>
       http.post<{ summary: EvaluationSummary; report: CompatibilityReport }>(`${p(projectId)}/compatibility/evaluate`),
     report: (projectId: string) => http.get<CompatibilityReport>(`${p(projectId)}/compatibility/report`),
+    /** Built-in rules and the user's own, each with the ids of the user's projects that use it. */
+    library: () => http.get<{ rules: Rule[] }>('/rules/library').then((r) => r.rules),
+    /** A rule for the library: no project uses it until it is ticked for one. */
+    createLibrary: (input: RuleInput) => http.post<{ rule: Rule }>('/rules', input).then((r) => r.rule),
+    removeLibrary: (ruleId: string) => http.delete(`/rules/${ruleId}`),
+    check: (input: RuleInput) => http.post<{ valid: boolean; errors: string[] }>('/rules/validate', input),
+    /** Tick or untick a rule for a project; the board is checked again. */
+    setActive: (projectId: string, ruleId: string, active: boolean) =>
+      http.put<{ summary: EvaluationSummary; report: CompatibilityReport }>(`${p(projectId)}/rules/${ruleId}/active`, { active }),
   };
 
   // ---- Workspace > Version History / Compare Versions ----

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import type { Project } from '../index';
 import type { CompatibilityReport, ReportEntry } from '../index';
 import { errorText, useSession } from './context';
@@ -12,33 +12,7 @@ import { Rules } from './Rules';
  */
 export function Compatibility() {
   const project = useProject();
-  return project ? <ProjectChecks project={project} /> : <AllRules />;
-}
-
-/** /rules with no project open: the rule list, and a way to see how a project does against it. */
-function AllRules() {
-  const { projects, path } = useProjects();
-  const navigate = useNavigate();
-  return (
-    <>
-      {projects.length > 0 && (
-        <div className="rl-pick">
-          <label>
-            See how a project does against these rules
-            <select value="" onChange={(e) => e.target.value && navigate(`${path(e.target.value)}/rules`)}>
-              <option value="">Choose a project...</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-      )}
-      <Rules />
-    </>
-  );
+  return project ? <ProjectChecks project={project} /> : <Rules />;
 }
 
 /** Every failed check, errors first and then warnings. A part in an alert opens on the board. */
