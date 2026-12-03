@@ -7,7 +7,7 @@ import { BoardCanvas } from './BoardCanvas';
 import { BomTable } from './BomTable';
 import { errorText, money, useSession } from './context';
 import { WsIcon } from './icons';
-import { issueText, layoutBoard, nextDesignator, Point, railNames } from './layout';
+import { issueText, layoutBoard, nextDesignator, Point, RailGeo, railNames } from './layout';
 import { Modal } from './Modal';
 import { PartPanel } from './PartPanel';
 import { useProject } from './projects';
@@ -31,6 +31,8 @@ export function Workspace() {
   // Board arrangement is a personal preference, kept in this browser. Rails with parts live on the server.
   const [positions, setPositions] = useStored<Record<string, Point>>(`fs.board.${id}`, {});
   const [extraRails, setExtraRails] = useStored<string[]>(`fs.rails.${id}`, []);
+  // Where each rail sits and how long it is, once it has been moved or stretched.
+  const [railGeo, setRailGeo] = useStored<Record<string, RailGeo>>(`fs.railgeo.${id}`, {});
   // Wires drawn straight between two parts, so parts can be chained into a circuit. Also kept in this browser.
   const [links, setLinks] = useStored<[string, string][]>(`fs.links.${id}`, []);
   const [layoutRun, setLayoutRun] = useState(0);
@@ -51,7 +53,7 @@ export function Workspace() {
   }, [notice]);
 
   const items = bom?.items ?? [];
-  const lanes = useMemo(() => layoutBoard(bom?.items ?? [], extraRails, positions), [bom, extraRails, positions]);
+  const lanes = useMemo(() => layoutBoard(bom?.items ?? [], extraRails, positions, railGeo), [bom, extraRails, positions, railGeo]);
   const rails = railNames(items, [...extraRails, '']);
   const known = new Set(items.map((i) => i.id));
   const liveLinks = links.filter(([a, b]) => known.has(a) && known.has(b)); // a removed part takes its wires with it
@@ -70,12 +72,33 @@ export function Workspace() {
       setNotice(errorText(e));
     }
   };
+  /** Move a part to another rail (the rail picker in the details panel). */
   const wire = (itemId: string, rail: string) => {
-    if (items.find((i) => i.id === itemId)?.rail === rail) return;
+    const it = items.find((i) => i.id === itemId);
+    if (!it || it.rail === rail) return;
     // Forget the dragged spot so the part moves under its new rail.
     setPositions(({ [itemId]: _gone, ...rest }) => rest);
-    change(() => api.bom.update(id, itemId, { rail }));
+    change(() => api.bom.update(id, itemId, { rail, extra_rails: (it.extra_rails ?? []).filter((r) => r !== rail) }));
   };
+  /** Drag from a part to a rail: the part stays where it is and is wired to that rail as well. */
+  const joinRail = (itemId: string, rail: string) => {
+    const it = items.find((i) => i.id === itemId);
+    if (!it || it.rail === rail || (it.extra_rails ?? []).includes(rail)) return;
+    change(() => api.bom.update(id, itemId, { extra_rails: [...(it.extra_rails ?? []), rail] }));
+  };
+  const leaveRail = (itemId: string, rail: string) => {
+    const it = items.find((i) => i.id === itemId);
+    if (it) change(() => api.bom.update(id, itemId, { extra_rails: (it.extra_rails ?? []).filter((r) => r !== rail) }));
+  };
+  const geoOf = (rail: string): RailGeo => {
+    const lane = lanes.find((l) => l.rail === rail);
+    return railGeo[rail] ?? { x: lane?.x ?? 0, y: lane?.y ?? 0, width: lane?.width ?? 0 };
+  };
+  const moveRail = (rail: string, p: Point, parts: Record<string, Point>) => {
+    setRailGeo((old) => ({ ...old, [rail]: { ...(old[rail] ?? geoOf(rail)), x: p.x, y: p.y } }));
+    setPositions((old) => ({ ...old, ...parts }));
+  };
+  const resizeRail = (rail: string, x: number, width: number) => setRailGeo((old) => ({ ...old, [rail]: { ...(old[rail] ?? geoOf(rail)), x, width } }));
 
   const link = (a: string, b: string) =>
     setLinks((old) => (old.some(([x, y]) => (x === a && y === b) || (x === b && y === a)) ? old : [...old, [a, b]]));
@@ -131,10 +154,13 @@ export function Workspace() {
               canEdit={canEdit}
               onSelect={setSelected}
               links={liveLinks}
-              onWire={wire}
+              onWire={joinRail}
+              onUnwire={leaveRail}
               onLink={link}
               onUnlink={unlink}
               onMove={(itemId, p) => setPositions((old) => ({ ...old, [itemId]: p }))}
+              onRailMove={moveRail}
+              onRailResize={resizeRail}
             />
             {!lanes.length && <p className="ws-empty">The board is empty. Add a part to start.</p>}
           </div>
@@ -152,7 +178,7 @@ export function Workspace() {
             </>
           )}
           {view !== 'list' && (
-            <button type="button" className="btn ws-sm" onClick={() => (setPositions({}), setLayoutRun((n) => n + 1))}>
+            <button type="button" className="btn ws-sm" onClick={() => (setPositions({}), setRailGeo({}), setLayoutRun((n) => n + 1))}>
               Auto-layout
             </button>
           )}
@@ -180,7 +206,7 @@ export function Workspace() {
           <>
             <h2>Board checks</h2>
             <p className="ws-muted">
-              {canEdit ? 'Select a part to edit it. Drag from a part port to a rail to rewire it, or to another part to wire them together. Click a wire to remove it.' : 'Select a part to inspect it. You have view only access.'}
+              {canEdit ? 'Select a part to edit it. Drag from a part port to another rail to wire it there too, or to another part to wire the two together. Drag a rail to move it with its parts, or pull its ends to change its length. Click an added wire to remove it.' : 'Select a part to inspect it. You have view only access.'}
             </p>
             {problems.length ? (
               <ul className="ws-issues">

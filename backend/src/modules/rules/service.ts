@@ -1,7 +1,7 @@
 import { Queryable, json, many, one } from '../../db/pool';
 import { notFound, unprocessable } from '../../lib/errors';
 import { newId } from '../../lib/ids';
-import { loadBomRows, toRuleItem } from '../bom/rows';
+import { loadBomRows, railsOf, toRuleItem } from '../bom/rows';
 import { EvaluationResult, RuleDef, runRules, validateRuleDef } from './engine';
 import { PREBUILT_RULES } from './prebuilt';
 
@@ -75,7 +75,13 @@ export async function evaluateProject(q: Queryable, projectId: string): Promise<
     loadBomRows(q, projectId, ['active']),
     many<{ fingerprint: string; status: string; severity: string }>(q, 'select fingerprint, status, severity from evaluation_results where project_id = $1', [projectId]),
   ]);
-  const results = runRules(rows.map(toRuleItem), rules);
+  // A part wired to several rails is checked once on each of them (the built-in rules compare parts on the same rail).
+  // The same failure can then show up on more than one rail, so keep only the first of each.
+  const seen = new Set<string>();
+  const results = runRules(
+    rows.flatMap((r) => railsOf(r).map((rail) => toRuleItem({ ...r, rail }))),
+    rules,
+  ).filter((r) => r.status !== 'failed' || (!seen.has(r.fingerprint) && !!seen.add(r.fingerprint)));
 
   const hadFailing = new Set(previous.filter((p) => p.status === 'failed' && p.severity === 'error').map((p) => p.fingerprint));
   const newErrors = results.filter((r) => r.status === 'failed' && r.severity === 'error' && !hadFailing.has(r.fingerprint));

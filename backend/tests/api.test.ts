@@ -147,6 +147,29 @@ describe('ForgeSpec API: user stories end to end', () => {
     expect((await c.delete(`/components/${psu.id}`)).status).toBe(409); // in use
   });
 
+  it('a part wired to a second rail is checked against that rail too', async () => {
+    const { signup, as } = await testApp();
+    const c = as((await signup()).token);
+    const p = (await c.post('/projects').send({ name: 'Two rails' })).body.project;
+    await c.post(`/projects/${p.id}/components`).send({ mpn: 'L7805CV', rail: '5V' }); // 5 V regulator
+    const esp = await c.post(`/projects/${p.id}/components`).send({ mpn: 'ESP32-WROOM-32', rail: '3V3' }); // 3.0-3.6 V
+    expect(esp.body.summary.errors).toBe(0);
+    expect(esp.body.item.extra_rails).toEqual([]);
+
+    // Wire the 3.3 V part to the 5 V rail as well: still on 3V3, now also seeing 5 V.
+    const wired = await c.patch(`/projects/${p.id}/components/${esp.body.item.id}`).send({ extra_rails: ['5V'] });
+    expect(wired.status).toBe(200);
+    expect(wired.body.item.rail).toBe('3V3');
+    expect(wired.body.item.extra_rails).toEqual(['5V']);
+    expect(wired.body.summary.errors).toBe(1);
+    expect(wired.body.item.compatibility.status).toBe('error');
+
+    // Wiring it back off clears the error. A repeated failure on two shared rails is reported once.
+    expect((await c.patch(`/projects/${p.id}/components/${esp.body.item.id}`).send({ extra_rails: [] })).body.summary.errors).toBe(0);
+    const both = await c.patch(`/projects/${p.id}/components/${esp.body.item.id}`).send({ rail: '5V', extra_rails: ['5V', '3V3'] });
+    expect(both.body.summary.errors).toBe(1);
+  });
+
   it('US-10: roles are enforced, last admin protected, non-members see 404', async () => {
     const { signup, as } = await testApp();
     const admin = await signup('Adm');

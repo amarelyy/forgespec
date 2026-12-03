@@ -62,6 +62,7 @@ interface TemplateItem {
   supplier_url: string;
   designator: string;
   rail: string;
+  extra_rails?: string[];
   notes: string;
   spec_overrides: Specs;
 }
@@ -71,9 +72,9 @@ type TemplateRule = Pick<RuleRow, 'name' | 'description' | 'severity' | 'kind' |
 export async function insertItems(q: Queryable, projectId: string, items: TemplateItem[]) {
   for (const i of items) {
     await q.query(
-      `insert into bom_items (id, project_id, component_id, quantity, unit_price, supplier_url, designator, rail, notes, spec_overrides)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb)`,
-      [newId(), projectId, i.component_id, i.quantity, i.unit_price, i.supplier_url, i.designator, i.rail, i.notes, json(i.spec_overrides ?? {})],
+      `insert into bom_items (id, project_id, component_id, quantity, unit_price, supplier_url, designator, rail, extra_rails, notes, spec_overrides)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11::jsonb)`,
+      [newId(), projectId, i.component_id, i.quantity, i.unit_price, i.supplier_url, i.designator, i.rail, json(i.extra_rails ?? []), i.notes, json(i.spec_overrides ?? {})],
     );
   }
 }
@@ -126,7 +127,7 @@ export async function saveAsTemplate(q: Queryable, projectId: string, userId: st
   if (!rows.length) throw unprocessable('EMPTY_PROJECT', 'Add at least one component before saving a template');
   const items: TemplateItem[] = rows.map((r) => ({
     component_id: r.component_id, quantity: r.quantity, unit_price: r.unit_price, supplier_url: r.supplier_url,
-    designator: r.designator, rail: r.rail, notes: r.notes, spec_overrides: r.spec_overrides,
+    designator: r.designator, rail: r.rail, extra_rails: r.extra_rails ?? [], notes: r.notes, spec_overrides: r.spec_overrides,
   }));
   const custom = await many<RuleRow>(q, 'select * from rules where project_id = $1', [projectId]);
   const rules: TemplateRule[] = custom.map((r) => ({ name: r.name, description: r.description ?? '', severity: r.severity, kind: r.kind, applies_a: r.applies_a, applies_b: r.applies_b, formula: r.formula, enabled: r.enabled }));

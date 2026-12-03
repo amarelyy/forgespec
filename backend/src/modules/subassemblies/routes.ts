@@ -53,7 +53,7 @@ export function subAssemblyRoutes(ctx: AppContext) {
       throw unprocessable('SUBASSEMBLY_INVALID', 'The selection has compatibility errors and cannot be saved as a validated sub-assembly', { summary: summarize(results), errors: failures.map((f) => f.message) });
     }
 
-    const items = rows.map((x) => ({ component_id: x.component_id, quantity: x.quantity, unit_price: x.unit_price, supplier_url: x.supplier_url, designator: x.designator, rail: x.rail, notes: x.notes, spec_overrides: x.spec_overrides }));
+    const items = rows.map((x) => ({ component_id: x.component_id, quantity: x.quantity, unit_price: x.unit_price, supplier_url: x.supplier_url, designator: x.designator, rail: x.rail, extra_rails: x.extra_rails ?? [], notes: x.notes, spec_overrides: x.spec_overrides }));
     const id = newId();
     await db.tx(async (q) => {
       await q.query('insert into sub_assemblies (id, owner_id, name, description, items, source_project_id) values ($1,$2,$3,$4,$5::jsonb,$6)', [id, userId(req), name, description ?? '', json(items), projectId]);

@@ -13,6 +13,8 @@ export interface BomRow {
   supplier_url: string;
   designator: string;
   rail: string;
+  /** Other rails the part is also wired to. */
+  extra_rails: string[];
   notes: string;
   status: 'active' | 'deprecated' | 'removed';
   spec_overrides: Specs;
@@ -42,6 +44,9 @@ export async function loadBomRows(q: Queryable, projectId: string, statuses?: Bo
   );
   return statuses ? rows.filter((r) => statuses.includes(r.status)) : rows;
 }
+
+/** Every rail a part sits on: its main one first, then the extra ones, without repeats. */
+export const railsOf = (r: Pick<BomRow, 'rail' | 'extra_rails'>): string[] => [...new Set([r.rail, ...(r.extra_rails ?? [])])];
 
 export const unitPrice = (r: BomRow) => r.unit_price ?? r.component_price ?? null;
 

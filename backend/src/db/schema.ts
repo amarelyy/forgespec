@@ -78,6 +78,9 @@ create table if not exists bom_items (
 );
 create index if not exists bom_items_project_idx on bom_items (project_id);
 
+-- Other rails a part is also wired to (its main one stays in the rail column).
+alter table bom_items add column if not exists extra_rails jsonb not null default '[]'::jsonb;
+
 create table if not exists versions (
   id text primary key,
   project_id text not null references projects(id) on delete cascade,

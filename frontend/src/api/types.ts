@@ -161,6 +161,8 @@ export interface BomItem {
   supplier_url: string;
   designator: string;
   rail: string;
+  /** Other rails the part is also wired to (its main one is `rail`). */
+  extra_rails: string[];
   notes: string;
   status: BomStatus;
   created_at: string;
@@ -187,6 +189,7 @@ export interface AddItemInput {
   supplier_url?: string;
   designator?: string;
   rail?: string;
+  extra_rails?: string[];
   notes?: string;
 }
 
@@ -196,6 +199,7 @@ export interface ItemPatch {
   supplier_url?: string;
   designator?: string;
   rail?: string;
+  extra_rails?: string[];
   notes?: string;
   status?: BomStatus;
 }

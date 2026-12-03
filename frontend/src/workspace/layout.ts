@@ -21,29 +21,40 @@ export interface Lane {
   parts: { item: BomItem; position: Point }[];
 }
 
+/** Where a rail sits on the canvas and how long it is. Kept in this browser once the user moves or stretches it. */
+export interface RailGeo {
+  x: number;
+  y: number;
+  width: number;
+}
+export const MIN_RAIL = 240;
+
 export const railLabel = (rail: string) => rail || 'Default rail';
 
 /** Named rails first (highest name on top), the default rail last. */
 export function railNames(items: BomItem[], extra: string[] = []): string[] {
-  const names = [...new Set([...items.map((i) => i.rail), ...extra])];
+  const names = [...new Set([...items.flatMap((i) => [i.rail, ...(i.extra_rails ?? [])]), ...extra])];
   return names.sort((a, b) => (a === '' ? 1 : b === '' ? -1 : b.localeCompare(a, undefined, { numeric: true })));
 }
 
-/** One lane per rail, parts hanging under it. `saved` holds positions the user dragged to. */
-export function layoutBoard(items: BomItem[], extra: string[] = [], saved: Record<string, Point> = {}): Lane[] {
+/** One lane per rail, parts hanging under it. `saved` holds positions the user dragged to, `geo` the rails they moved or stretched. */
+export function layoutBoard(items: BomItem[], extra: string[] = [], saved: Record<string, Point> = {}, geo: Record<string, RailGeo> = {}): Lane[] {
   const lanes = railNames(items, extra).map((rail) => ({ rail, mine: items.filter((i) => i.rail === rail) }));
   const columns = Math.max(3, ...lanes.map((l) => l.mine.length));
   const width = LABEL_W + columns * (CARD_W + GAP);
-  return lanes.map(({ rail, mine }, row) => ({
-    rail,
-    x: 0,
-    y: row * LANE_H,
-    width,
-    parts: mine.map((item, col) => ({
-      item,
-      position: saved[item.id] ?? { x: LABEL_W + col * (CARD_W + GAP), y: row * LANE_H + PART_DROP },
-    })),
-  }));
+  return lanes.map(({ rail, mine }, row) => {
+    const g = geo[rail];
+    const x = g?.x ?? 0;
+    const y = g?.y ?? row * LANE_H;
+    return {
+      rail,
+      x,
+      y,
+      width: g?.width ?? width,
+      // Parts nobody has dragged hang under their rail, so they follow it when it moves.
+      parts: mine.map((item, col) => ({ item, position: saved[item.id] ?? { x: x + LABEL_W + col * (CARD_W + GAP), y: y + PART_DROP } })),
+    };
+  });
 }
 
 const show = (s: BomSpecValue | undefined) => (s && s.value !== null ? Number(s.value.toPrecision(4)) : null);

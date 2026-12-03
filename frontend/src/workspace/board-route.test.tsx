@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 const user = { id: 'u1', email: 'a@b.co', name: 'Ana', created_at: '' };
 const project = { id: '2dcd0388-def4-4731-aed2-d32a579ed406', owner_id: 'u1', name: 'Projek Besar', description: '', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z', role: 'admin', metrics: { component_count: 2, estimated_cost: 1, error_count: 0 } };
 const item = (id: string, d: string, rail: string) => ({
-  id, project_id: project.id, component_id: 'c' + id, quantity: 1, unit_price: 1, unit_price_override: null, line_total: 1, supplier_url: '', designator: d, rail, notes: '', status: 'active',
+  id, project_id: project.id, component_id: 'c' + id, quantity: 1, unit_price: 1, unit_price_override: null, line_total: 1, supplier_url: '', designator: d, rail, extra_rails: [] as string[], notes: '', status: 'active',
   created_at: '', updated_at: '', component: { id: 'c' + id, mpn: 'MPN' + id, manufacturer: 'M', name: 'N', category: 'other', package_type: '', datasheet_url: '', lifecycle_status: 'active', stock: 1, source: 'x', supply_risk: { level: 'none' } },
   specs: {}, compatibility: { status: 'ok', issues: [] },
 });

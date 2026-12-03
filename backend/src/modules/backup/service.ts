@@ -78,9 +78,9 @@ export async function restoreBackup(ctx: AppContext, projectId: string, backupId
     await q.query('delete from rules where project_id = $1', [projectId]);
     for (const i of file.items) {
       await q.query(
-        `insert into bom_items (id, project_id, component_id, quantity, unit_price, supplier_url, designator, rail, notes, status, spec_overrides)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb)`,
-        [i.id, projectId, i.component_id, i.quantity, i.unit_price, i.supplier_url, i.designator, i.rail, i.notes, i.status, json(i.spec_overrides)],
+        `insert into bom_items (id, project_id, component_id, quantity, unit_price, supplier_url, designator, rail, extra_rails, notes, status, spec_overrides)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12::jsonb)`,
+        [i.id, projectId, i.component_id, i.quantity, i.unit_price, i.supplier_url, i.designator, i.rail, json(i.extra_rails ?? []), i.notes, i.status, json(i.spec_overrides)],
       );
     }
     for (const r of file.rules) {

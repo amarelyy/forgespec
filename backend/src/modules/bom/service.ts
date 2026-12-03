@@ -78,6 +78,7 @@ export function itemDto(r: BomRow, issues: ItemIssue[] = []) {
     supplier_url: r.supplier_url,
     designator: r.designator,
     rail: r.rail,
+    extra_rails: r.extra_rails ?? [],
     notes: r.notes,
     status: r.status,
     created_at: r.created_at,
@@ -100,6 +101,7 @@ export const itemFields = {
   supplier_url: z.string().max(500).refine((v) => v === '' || /^https?:\/\//i.test(v), 'must be an http(s) URL'),
   designator: z.string().max(40),
   rail: z.string().max(40),
+  extra_rails: z.array(z.string().max(40)).max(12),
   notes: z.string().max(1000),
   status: z.enum(['active', 'deprecated', 'removed']),
 };
@@ -113,6 +115,7 @@ export const addItemBody = z
     supplier_url: itemFields.supplier_url.default(''),
     designator: itemFields.designator.default(''),
     rail: itemFields.rail.default(''),
+    extra_rails: itemFields.extra_rails.default([]),
     notes: itemFields.notes.default(''),
   })
   .refine((b) => !!b.component_id !== !!b.mpn, { message: 'provide exactly one of component_id or mpn' });
@@ -145,9 +148,9 @@ export async function addItem(ctx: AppContext, userId: string, projectId: string
   const out = await ctx.db.tx(async (q) => {
     const id = newId();
     await q.query(
-      `insert into bom_items (id, project_id, component_id, quantity, unit_price, supplier_url, designator, rail, notes)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-      [id, projectId, component.id, input.quantity, input.unit_price ?? null, input.supplier_url, input.designator, input.rail, input.notes],
+      `insert into bom_items (id, project_id, component_id, quantity, unit_price, supplier_url, designator, rail, extra_rails, notes)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10)`,
+      [id, projectId, component.id, input.quantity, input.unit_price ?? null, input.supplier_url, input.designator, input.rail, json(input.extra_rails.filter((x) => x !== input.rail)), input.notes],
     );
     await touch(q, projectId);
     await audit(q, { projectId, userId, action: 'bom.add', entity: 'bom_item', entityId: id, detail: { mpn: component.mpn, quantity: input.quantity } });
@@ -168,7 +171,11 @@ async function assertItems(q: Queryable, projectId: string, ids: string[]) {
 
 function buildUpdate(patch: Record<string, unknown>, startAt: number) {
   const cols = Object.keys(patch);
-  return { sql: cols.map((c, i) => `${c} = $${i + startAt}`).join(', '), values: cols.map((c) => patch[c]) };
+  const jsonb = new Set(['extra_rails']);
+  return {
+    sql: cols.map((c, i) => `${c} = $${i + startAt}${jsonb.has(c) ? '::jsonb' : ''}`).join(', '),
+    values: cols.map((c) => (jsonb.has(c) ? json(patch[c]) : patch[c])),
+  };
 }
 
 export async function updateItems(ctx: AppContext, userId: string, projectId: string, ids: string[], patch: Record<string, unknown>, action: string) {
