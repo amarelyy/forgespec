@@ -49,7 +49,7 @@ export default function WorkspaceRoutes() {
         <Route element={<Shell />}>
           <Route path="dashboard" element={<Dashboard />} />
           <Route path="library/*" element={<Library />} />
-          <Route path="rules" element={<Navigate to="/dashboard" replace />} />
+          <Route path="rules" element={<Compatibility />} />
           <Route path="settings" element={<Settings />} />
           <Route path="projects/:slug" element={<ProjectGate />}>
             <Route index element={<Navigate to="bom" replace />} />
@@ -59,7 +59,7 @@ export default function WorkspaceRoutes() {
             <Route path="sub-assemblies" element={<SubAssemblies />} />
             <Route path="export" element={<ExportPage />} />
             <Route path="library/*" element={<Library />} />
-            <Route path="rules" element={<Navigate to="../compatibility" replace />} />
+            <Route path="rules" element={<Compatibility />} />
             <Route path="settings" element={<Settings />} />
           </Route>
           <Route path="*" element={<Navigate to="/dashboard" replace />} />

@@ -1,13 +1,48 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
+import type { Project } from '../index';
 import type { CompatibilityReport, ReportEntry } from '../index';
 import { errorText, useSession } from './context';
 import { useProject, useProjects } from './projects';
 import { Rules } from './Rules';
 
-/** Every failed check, errors first and then warnings. A part in an alert opens on the board. */
+/**
+ * Rules and checks are one page, reachable as /rules and as /projects/<name>/compatibility.
+ * In a project it shows the failed checks and every rule with what it found; outside one it lists the rules.
+ */
 export function Compatibility() {
-  const project = useProject()!;
+  const project = useProject();
+  return project ? <ProjectChecks project={project} /> : <AllRules />;
+}
+
+/** /rules with no project open: the rule list, and a way to see how a project does against it. */
+function AllRules() {
+  const { projects, path } = useProjects();
+  const navigate = useNavigate();
+  return (
+    <>
+      {projects.length > 0 && (
+        <div className="rl-pick">
+          <label>
+            See how a project does against these rules
+            <select value="" onChange={(e) => e.target.value && navigate(`${path(e.target.value)}/rules`)}>
+              <option value="">Choose a project...</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
+      <Rules />
+    </>
+  );
+}
+
+/** Every failed check, errors first and then warnings. A part in an alert opens on the board. */
+function ProjectChecks({ project }: { project: Project }) {
   const { api } = useSession();
   const { path } = useProjects();
   const [report, setReport] = useState<CompatibilityReport | null>(null);
@@ -60,7 +95,7 @@ export function Compatibility() {
   return (
     <section className="ws-page">
       <div className="ws-pagehead">
-        <h1>Compatibility</h1>
+        <h1>Rules and checks</h1>
         {project.role !== 'viewer' && (
           <button type="button" className="btn ws-sm" onClick={recheck} disabled={busy}>
             {busy ? 'Checking...' : 'Check again'}

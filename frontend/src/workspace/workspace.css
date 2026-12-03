@@ -355,3 +355,6 @@
 .ws-shift{position:absolute;pointer-events:all;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;border:2px solid var(--surface);background:var(--accent);color:#fff;font:700 .95rem/1 var(--font-body);cursor:move;box-shadow:var(--shadow);touch-action:none}
 .ws .react-flow__edge{cursor:pointer}
 .ws .react-flow__edge path.ws-wire.is-picked{stroke:var(--accent);stroke-width:4;filter:drop-shadow(0 0 4px var(--accent))}
+
+.rl-pick{width:100%;max-width:520px}
+.rl-pick label{display:flex;flex-direction:column;gap:4px;font:600 .8rem var(--font-body)}
