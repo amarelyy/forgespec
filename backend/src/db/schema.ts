@@ -136,6 +136,11 @@ create table if not exists sub_assemblies (
   created_at timestamptz not null default now()
 );
 
+-- How a saved group was laid out: part positions, the wires between parts and the rail positions (by item index).
+alter table sub_assemblies add column if not exists layout jsonb not null default '{}'::jsonb;
+-- A short list of what is inside, for the cards: designator, MPN and rail.
+alter table sub_assemblies add column if not exists preview jsonb not null default '[]'::jsonb;
+
 create table if not exists project_templates (
   id text primary key,
   owner_id text not null references users(id) on delete cascade,
@@ -157,6 +162,22 @@ create table if not exists notifications (
   created_at timestamptz not null default now()
 );
 create index if not exists notifications_user_idx on notifications (user_id);
+
+alter table notifications add column if not exists invitation_id text;
+
+-- Someone asked to join a project. Nobody becomes a member until the invitee accepts.
+create table if not exists project_invitations (
+  id text primary key,
+  project_id text not null references projects(id) on delete cascade,
+  inviter_id text not null references users(id) on delete cascade,
+  invitee_id text not null references users(id) on delete cascade,
+  role text not null,
+  status text not null default 'pending',
+  created_at timestamptz not null default now(),
+  responded_at timestamptz
+);
+create index if not exists project_invitations_invitee_idx on project_invitations (invitee_id);
+create index if not exists project_invitations_project_idx on project_invitations (project_id);
 
 create table if not exists audit_log (
   id text primary key,

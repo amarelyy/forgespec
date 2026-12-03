@@ -170,6 +170,81 @@ describe('ForgeSpec API: user stories end to end', () => {
     expect(both.body.summary.errors).toBe(1);
   });
 
+  it('collaboration: find people, invite them, accept or decline from the notification, with an email', async () => {
+    const { signup, as, mailer } = await testApp();
+    const owner = await signup('Owner');
+    const friend = await signup('Friend');
+    const other = await signup('Other');
+    const o = as(owner.token);
+    const f = as(friend.token);
+    const p = (await o.post('/projects').send({ name: 'Shared' })).body.project;
+
+    // Search existing accounts by name or by email; not yourself; at least two characters; admins only.
+    expect((await o.get(`/projects/${p.id}/collaborator-search?q=frie`)).body.users.map((u: any) => u.email)).toEqual([friend.email]);
+    expect((await o.get(`/projects/${p.id}/collaborator-search?q=${other.email.slice(0, 7)}`)).body.users.map((u: any) => u.id)).toEqual([other.id]);
+    expect((await o.get(`/projects/${p.id}/collaborator-search?q=owner`)).body.users).toEqual([]);
+    expect((await o.get(`/projects/${p.id}/collaborator-search?q=f`)).status).toBe(422);
+    expect((await f.get(`/projects/${p.id}/collaborator-search?q=other`)).status).toBe(404);
+
+    // Inviting adds nobody yet, but the invitee gets a notification and an email.
+    const sent = await o.post(`/projects/${p.id}/invitations`).send({ user_id: friend.id, role: 'editor' });
+    expect(sent.status).toBe(201);
+    expect((await f.get(`/projects/${p.id}`)).status).toBe(404);
+    expect((await o.post(`/projects/${p.id}/invitations`).send({ user_id: friend.id, role: 'viewer' })).body.error.code).toBe('ALREADY_INVITED');
+    expect((await o.get(`/projects/${p.id}/collaborator-search?q=frie`)).body.users[0].state).toBe('invited');
+    const note = (await f.get('/notifications')).body.notifications.find((n: any) => n.type === 'invitation');
+    expect(note).toMatchObject({ invitation_id: sent.body.invitation.id, invitation_status: 'pending', invitation_role: 'editor' });
+    expect(mailer.sent.some((m) => m.to === friend.email && /invited you to Shared/.test(m.subject))).toBe(true);
+
+    // Accepting makes them a member with that role, closes the invitation and tells the inviter.
+    expect((await as(other.token).post(`/invitations/${sent.body.invitation.id}/accept`)).status).toBe(404);
+    const accepted = await f.post(`/invitations/${sent.body.invitation.id}/accept`);
+    expect(accepted.status).toBe(200);
+    expect((await f.get(`/projects/${p.id}`)).body.project.role).toBe('editor');
+    expect((await f.post(`/invitations/${sent.body.invitation.id}/accept`)).status).toBe(409);
+    expect((await f.get('/notifications')).body.notifications.find((n: any) => n.type === 'invitation')).toMatchObject({ invitation_status: 'accepted', read: true });
+    expect((await o.get('/notifications')).body.notifications.some((n: any) => n.type === 'invitation_accepted')).toBe(true);
+    expect((await o.get(`/projects/${p.id}/collaborator-search?q=frie`)).body.users[0].state).toBe('member');
+
+    // Declining adds nobody, tells the inviter, and the invitation can be sent again.
+    const second = await o.post(`/projects/${p.id}/invitations`).send({ user_id: other.id, role: 'viewer' });
+    expect((await as(other.token).post(`/invitations/${second.body.invitation.id}/decline`)).status).toBe(200);
+    expect((await as(other.token).get(`/projects/${p.id}`)).status).toBe(404);
+    expect((await o.get('/notifications')).body.notifications.some((n: any) => n.type === 'invitation_declined')).toBe(true);
+    const third = await o.post(`/projects/${p.id}/invitations`).send({ user_id: other.id, role: 'viewer' });
+    expect(third.status).toBe(201);
+    expect((await o.get(`/projects/${p.id}/invitations`)).body.invitations.map((i: any) => i.email)).toEqual([other.email]);
+    expect((await o.delete(`/projects/${p.id}/invitations/${third.body.invitation.id}`)).status).toBe(204);
+    expect((await as(other.token).post(`/invitations/${third.body.invitation.id}/accept`)).status).toBe(409);
+  });
+
+  it('a sub-assembly brings its parts and its wiring into another project', async () => {
+    const { signup, as } = await testApp();
+    const c = as((await signup()).token);
+    const a = (await c.post('/projects').send({ name: 'Source' })).body.project;
+    const b = (await c.post('/projects').send({ name: 'Target' })).body.project;
+    const reg = (await c.post(`/projects/${a.id}/components`).send({ mpn: 'L7805CV', rail: '5V', designator: 'U1' })).body.item;
+    const sensor = (await c.post(`/projects/${a.id}/components`).send({ mpn: 'HC-SR04', rail: '5V', designator: 'U2' })).body.item;
+    await c.patch(`/projects/${a.id}/components/${sensor.id}`).send({ extra_rails: ['VCC2'] });
+
+    const saved = await c.post(`/projects/${a.id}/sub-assemblies`).send({
+      name: 'Power + ranger',
+      item_ids: [reg.id, sensor.id],
+      layout: { positions: { [reg.id]: { x: 10, y: 20 } }, links: [[reg.id, sensor.id], [reg.id, 'gone']], rails: { '5V': { x: 0, y: 0, width: 500 } } },
+    });
+    expect(saved.status).toBe(201);
+    expect((await c.get('/sub-assemblies')).body.sub_assemblies[0].preview).toEqual([{ designator: 'U1', mpn: 'L7805CV', rail: '5V' }, { designator: 'U2', mpn: 'HC-SR04', rail: '5V' }]);
+
+    const imported = await c.post(`/projects/${b.id}/sub-assemblies/${saved.body.sub_assembly_id}/import`);
+    expect(imported.status).toBe(201);
+    expect(imported.body.created_ids).toHaveLength(2);
+    // The layout counts by position, so the app can map it onto the new lines; a link to a part outside the group is dropped.
+    expect(imported.body.layout).toMatchObject({ positions: { '0': { x: 10, y: 20 } }, links: [[0, 1]], rails: { '5V': { x: 0, y: 0, width: 500 } } });
+    const items = (await c.get(`/projects/${b.id}/components`)).body.items;
+    expect(items.map((i: any) => i.id).sort()).toEqual([...imported.body.created_ids].sort());
+    expect(items.find((i: any) => i.designator === 'U2')).toMatchObject({ rail: '5V', extra_rails: ['VCC2'] });
+  });
+
   it('US-10: roles are enforced, last admin protected, non-members see 404', async () => {
     const { signup, as } = await testApp();
     const admin = await signup('Adm');
