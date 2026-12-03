@@ -242,12 +242,14 @@ function AddRule({ groups, onClose, onSaved }: { groups: string[]; onClose: () =
  * Rule Engine: every rule that checks the BOM, grouped by what it is about. Inside a project each rule also shows what
  * it found on this board's actual parts, and editors can add their own rules under any group, new names included.
  */
-export function Rules() {
+export function Rules({ embedded = false, report: given, onChanged }: { embedded?: boolean; report?: CompatibilityReport | null; onChanged?: () => void } = {}) {
   const { api } = useSession();
   const project = useProject();
   const { path } = useProjects();
   const [rules, setRules] = useState<Rule[] | null>(null);
-  const [report, setReport] = useState<CompatibilityReport | null>(null);
+  const [own, setReport] = useState<CompatibilityReport | null>(null);
+  // Inside the Compatibility Report the page's own report is used, so both always agree.
+  const report = embedded ? given ?? null : own;
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [only, setOnly] = useState<string>('all');
@@ -259,14 +261,14 @@ export function Rules() {
     setError('');
     try {
       if (project) {
-        const [r, rep] = await Promise.all([api.rules.forProject(project.id), api.rules.report(project.id).catch(() => null)]);
+        const [r, rep] = await Promise.all([api.rules.forProject(project.id), embedded ? null : api.rules.report(project.id).catch(() => null)]);
         setRules([...r.prebuilt, ...r.custom]);
-        setReport(rep);
+        if (!embedded) setReport(rep);
       } else setRules(await api.rules.prebuilt());
     } catch (e) {
       setError(errorText(e));
     }
-  }, [api, project]);
+  }, [api, project, embedded]);
   useEffect(() => {
     setRules(null);
     setReport(null);
@@ -290,6 +292,7 @@ export function Rules() {
     try {
       await api.rules.removeCustom(project.id, rule.id);
       await load();
+      onChanged?.();
     } catch (e) {
       setError(errorText(e));
     }
@@ -325,12 +328,12 @@ export function Rules() {
   const total = rules?.length ?? 0;
   const nav = [{ id: 'all', title: 'All' }, ...groups.map((g) => ({ id: g.id, title: g.title }))];
   return (
-    <section className="ws-page rl-page">
+    <section className={embedded ? 'rl-page rl-embedded' : 'ws-page rl-page'}>
       <div className="ws-pagehead">
-        <h1>Rules</h1>
+        {embedded ? <h2>Rules</h2> : <h1>Rules</h1>}
         <span className="rl-top">
           {rules && <span className="ws-muted">{total} {total === 1 ? 'rule' : 'rules'}</span>}
-          {project && (
+          {project && !embedded && (
             <button type="button" className="btn ws-sm" onClick={runChecks} disabled={busy}>
               {busy ? 'Checking...' : 'Run checks now'}
             </button>
@@ -347,7 +350,7 @@ export function Rules() {
           ? 'Every time the parts list changes, these checks run on this board\'s actual parts, rails included. Each rule shows what it found.'
           : 'Open a project to see how these checks do on its parts, and to add your own rules.'}
       </p>
-      {report && project && (
+      {report && project && !embedded && (
         <p className="rl-summary" role="status">
           <span className={report.summary.errors ? 'pill p-err' : 'pill p-ok'}>{report.summary.errors} {report.summary.errors === 1 ? 'error' : 'errors'}</span>
           <span className={report.summary.warnings ? 'pill p-warn' : 'pill p-ok'}>{report.summary.warnings} {report.summary.warnings === 1 ? 'warning' : 'warnings'}</span>
@@ -391,7 +394,7 @@ export function Rules() {
         ))}
       {rules && !groups.some((g) => g.rules.length) && query && <p className="ws-muted">No rule matches "{query}".</p>}
 
-      {adding && <AddRule groups={groupNames} onClose={() => setAdding(false)} onSaved={load} />}
+      {adding && <AddRule groups={groupNames} onClose={() => setAdding(false)} onSaved={() => (void load(), onChanged?.())} />}
     </section>
   );
 }

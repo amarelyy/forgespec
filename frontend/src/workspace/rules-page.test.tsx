@@ -12,15 +12,16 @@ vi.mock('../ui/api', () => ({
   api: {
     isAuthenticated: true,
     auth: { profile: async () => user, logout: async () => undefined },
-    projects: { list: async () => [] },
+    projects: { list: async () => [{ id: 'p1', name: 'Robot', description: '', role: 'admin', created_at: '1', metrics: { component_count: 0, estimated_cost: 0, error_count: 0 } }] },
     notifications: { list: async () => [] },
     rules: {
-      prebuilt: async () => [
+      report: async () => ({ summary: { errors: 0, warnings: 0, passed: 0, skipped: 0 }, errors: [], warnings: [], passed: [], skipped: [], evaluated_at: '' }),
+      forProject: async () => ({ custom: [], prebuilt: [
         rule('v1', 'Supply voltage within input range', 'voltage'),
         rule('v2', 'Supply range is valid', 'voltage', { severity: 'warning' }),
         rule('c1', 'Supply current budget', 'current'),
         rule('p1', 'Component fits on board', 'physical', { severity: 'warning' }),
-      ],
+      ] }),
     },
   },
 }));
@@ -29,7 +30,7 @@ describe('rules page', () => {
   const open = async () => {
     const { default: WorkspaceRoutes } = await import('./WorkspaceRoutes');
     render(
-      <MemoryRouter initialEntries={['/rules']}>
+      <MemoryRouter initialEntries={['/projects/robot/compatibility']}>
         <WorkspaceRoutes />
       </MemoryRouter>,
     );

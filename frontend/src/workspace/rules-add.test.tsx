@@ -32,7 +32,7 @@ describe('project rules page', () => {
   it('groups a custom rule under its own name and shows what it found on the board', async () => {
     const { default: WorkspaceRoutes } = await import('./WorkspaceRoutes');
     render(
-      <MemoryRouter initialEntries={['/projects/robot/rules']}>
+      <MemoryRouter initialEntries={['/projects/robot/compatibility']}>
         <WorkspaceRoutes />
       </MemoryRouter>,
     );
@@ -46,7 +46,7 @@ describe('project rules page', () => {
   it('adds a rule in a new group', async () => {
     const { default: WorkspaceRoutes } = await import('./WorkspaceRoutes');
     render(
-      <MemoryRouter initialEntries={['/projects/robot/rules']}>
+      <MemoryRouter initialEntries={['/projects/robot/compatibility']}>
         <WorkspaceRoutes />
       </MemoryRouter>,
     );

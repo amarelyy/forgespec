@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import type { CompatibilityReport, ReportEntry } from '../index';
 import { errorText, useSession } from './context';
 import { useProject, useProjects } from './projects';
+import { Rules } from './Rules';
 
 /** Every failed check, errors first and then warnings. A part in an alert opens on the board. */
 export function Compatibility() {
@@ -13,9 +14,10 @@ export function Compatibility() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const reload = () => api.rules.report(project.id).then(setReport, (e) => setError(errorText(e)));
   useEffect(() => {
-    api.rules.report(project.id).then(setReport, (e) => setError(errorText(e)));
-  }, [api, project.id]);
+    void reload();
+  }, [api, project.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const recheck = async () => {
     setBusy(true);
@@ -58,7 +60,7 @@ export function Compatibility() {
   return (
     <section className="ws-page">
       <div className="ws-pagehead">
-        <h1>Compatibility Report</h1>
+        <h1>Compatibility</h1>
         {project.role !== 'viewer' && (
           <button type="button" className="btn ws-sm" onClick={recheck} disabled={busy}>
             {busy ? 'Checking...' : 'Check again'}
@@ -77,6 +79,7 @@ export function Compatibility() {
           {group('Warnings', 'warn', report.warnings)}
         </>
       )}
+      <Rules embedded report={report} onChanged={reload} />
     </section>
   );
 }

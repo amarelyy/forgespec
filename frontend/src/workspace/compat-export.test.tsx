@@ -14,6 +14,7 @@ vi.mock('../ui/api', () => ({
     projects: { list: async () => [{ id: 'p1', name: 'Robot', description: '', role: 'admin', created_at: '1', metrics: { component_count: 1, estimated_cost: 0, error_count: 1 } }] },
     notifications: { list: async () => [] },
     rules: {
+      forProject: async () => ({ prebuilt: [], custom: [] }),
       report: async () => ({ summary: { errors: 1, warnings: 1, passed: 3, skipped: 0 }, errors: [entry('error', 'Voltage range')], warnings: [entry('warning', 'Fit')], passed: [], skipped: [], evaluated_at: '' }),
     },
     exports: { generate: state.generate, download: async () => ({ blob: new Blob(['x']), filename: 'bom.pdf', contentType: 'application/pdf' }) },
