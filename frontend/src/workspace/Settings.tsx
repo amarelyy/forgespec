@@ -21,7 +21,8 @@ const when = (iso: string) =>
 type Tab = { id: string; label: string; render: () => ReactNode };
 
 /**
- * Settings. Outside a project: your account and notifications. Inside a project the project's own tabs are added:
+ * Settings. Outside a project this is "Profile settings": the account and password, opened from the user menu at the
+ * top right (notifications live behind the bell). Inside a project it is that project's own tabs:
  * members and roles, the audit log, and backups (the last two are admin only, as in the API).
  */
 export function Settings() {
@@ -35,16 +36,25 @@ export function Settings() {
     if (id) api.projects.get(id).then(setProject, () => undefined);
   }, [api, id]);
 
+  if (!id) {
+    return (
+      <section className="ws-page set-page">
+        <Link className="ws-link" to="/dashboard">
+          &larr; Back to projects
+        </Link>
+        <div className="ws-pagehead">
+          <h1>Profile settings</h1>
+        </div>
+        <div className="set-panel">
+          <Profile />
+        </div>
+      </section>
+    );
+  }
+
   const admin = project?.role === "admin";
-  const tabs: Tab[] = [
-    { id: "profile", label: "Profile", render: () => <Profile /> },
-    {
-      id: "notifications",
-      label: "Notifications",
-      render: () => <Notifications />,
-    },
-  ];
-  if (id && project) {
+  const tabs: Tab[] = [];
+  if (project) {
     tabs.push({
       id: "members",
       label: "Members",
@@ -63,7 +73,7 @@ export function Settings() {
       });
     }
   }
-  const active = tabs.find((t) => t.id === params.get("tab")) ?? tabs[0]!;
+  const active = tabs.find((t) => t.id === params.get("tab")) ?? tabs[0];
 
   return (
     <section className="ws-page set-page">
@@ -71,48 +81,27 @@ export function Settings() {
         <h1>{project ? `Settings: ${project.name}` : "Settings"}</h1>
       </div>
 
-      <div className="set-body">
-        <nav className="set-tabs" aria-label="Settings sections">
-          {tabs.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              className={`set-tab${t === active ? " is-on" : ""}`}
-              aria-current={t === active ? "page" : undefined}
-              onClick={() => setParams({ tab: t.id }, { replace: true })}
-            >
-              {t.label}
-            </button>
-          ))}
-          {!id && <ProjectLinks />}
-        </nav>
-        <div className="set-panel">{active.render()}</div>
-      </div>
+      {!active ? (
+        <p className="ws-muted">Loading...</p>
+      ) : (
+        <div className="set-body">
+          <nav className="set-tabs" aria-label="Settings sections">
+            {tabs.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className={`set-tab${t === active ? " is-on" : ""}`}
+                aria-current={t === active ? "page" : undefined}
+                onClick={() => setParams({ tab: t.id }, { replace: true })}
+              >
+                {t.label}
+              </button>
+            ))}
+          </nav>
+          <div className="set-panel">{active.render()}</div>
+        </div>
+      )}
     </section>
-  );
-}
-
-/** Outside a project, the project tabs live one click away. */
-function ProjectLinks() {
-  const { api } = useSession();
-  const [projects, setProjects] = useState<Project[]>([]);
-  useEffect(() => {
-    api.projects.list().then(setProjects, () => undefined);
-  }, [api]);
-  if (!projects.length) return null;
-  return (
-    <div className="set-projects">
-      <p className="ws-muted">Project settings</p>
-      {projects.map((p) => (
-        <Link
-          key={p.id}
-          className="set-tab"
-          to={`/projects/${p.id}/settings?tab=members`}
-        >
-          {p.name}
-        </Link>
-      ))}
-    </div>
   );
 }
 
@@ -224,7 +213,8 @@ function Profile() {
   );
 }
 
-function Notifications() {
+/** The notification list. Lives in the bell's dropdown; `onUnread` keeps the bell's dot in step. */
+export function Notifications({ onUnread }: { onUnread?: (count: number) => void }) {
   const { api } = useSession();
   const [items, setItems] = useState<Notification[] | null>(null);
   const [error, setError] = useState("");
@@ -250,6 +240,9 @@ function Notifications() {
     setItems((xs) => xs?.map((x) => ({ ...x, read: true })) ?? null);
   };
   const unread = items?.filter((n) => !n.read).length ?? 0;
+  useEffect(() => {
+    if (items) onUnread?.(unread);
+  }, [items, unread, onUnread]);
 
   return (
     <div className="set-card">

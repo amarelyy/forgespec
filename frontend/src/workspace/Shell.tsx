@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useMatch } from 'react-router';
 import { LogoMark } from '../ui/Sprite';
-import { useSession } from './context';
 import { WsIcon, WsIconName } from './icons';
+import { useSession } from './context';
+import { NotificationBell, UserMenu } from './TopMenus';
 
 export interface ShellContext {
   /** Slot in the top bar where a page can place its own actions. */
@@ -21,13 +22,13 @@ const PROJECT: Item[] = [
 const GLOBAL: Item[] = [
   ['library', 'Library', 'library'],
   ['rules', 'Rules', 'rules'],
-  ['settings', 'Settings', 'settings'],
 ];
 
 /** Top bar plus sidebar. Inside a project the sidebar adds the project tools and keeps you in the project. */
 export function Shell() {
-  const { api, user, logout } = useSession();
+  const { api } = useSession();
   const projectId = useMatch('/projects/:id/*')?.params.id;
+  const bare = !!useMatch('/settings'); // Profile settings is a plain page: no sidebar
   const [name, setName] = useState('');
   const [actions, setActions] = useState<HTMLElement | null>(null);
 
@@ -40,7 +41,7 @@ export function Shell() {
   const items: Item[] = projectId ? [...PROJECT, ...GLOBAL] : [['dashboard', 'Projects', 'dashboard'], ...GLOBAL];
 
   return (
-    <div className="ws">
+    <div className={`ws${bare ? ' is-bare' : ''}`}>
       <header className="ws-top">
         <Link className="ws-brand" to="/dashboard">
           <LogoMark />
@@ -55,14 +56,11 @@ export function Shell() {
           </>
         )}
         <div className="ws-actions" ref={setActions} />
-        <span className="ws-user" title={user.email}>
-          {user.name}
-        </span>
-        <button type="button" className="btn ws-sm" onClick={logout}>
-          Log Out
-        </button>
+        <NotificationBell />
+        <UserMenu projectId={projectId} />
       </header>
 
+      {!bare && (
       <nav className="ws-side" aria-label="Workspace">
         {projectId && (
           <Link to="/dashboard" className="ws-nav">
@@ -77,6 +75,7 @@ export function Shell() {
           </NavLink>
         ))}
       </nav>
+      )}
 
       <main className="ws-main">
         <Outlet context={{ actions } satisfies ShellContext} />
