@@ -11,6 +11,7 @@ import { Rules } from './Rules';
 import { Settings } from './Settings';
 import { Shell } from './Shell';
 import { Soon } from './Soon';
+import { SubAssemblies } from './SubAssemblies';
 import { Workspace } from './Workspace';
 import '@xyflow/react/dist/style.css';
 import './workspace.css';
@@ -54,7 +55,7 @@ export default function WorkspaceRoutes() {
             <Route path="bom" element={<Workspace />} />
             <Route path="history" element={<Soon page="history" />} />
             <Route path="compatibility" element={<Soon page="compatibility" />} />
-            <Route path="sub-assemblies" element={<Soon page="sub-assemblies" />} />
+            <Route path="sub-assemblies" element={<SubAssemblies />} />
             <Route path="export" element={<Soon page="export" />} />
             <Route path="library/*" element={<Library />} />
             <Route path="rules" element={<Rules />} />

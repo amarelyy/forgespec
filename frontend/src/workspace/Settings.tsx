@@ -260,7 +260,7 @@ function passwordStrength(pw: string): { level: number; label: string } {
 /** The notification list. Lives in the bell's dropdown; `onUnread` keeps the bell's dot in step. */
 export function Notifications({ onUnread }: { onUnread?: (count: number) => void }) {
   const { api } = useSession();
-  const { path } = useProjects();
+  const { path, refresh } = useProjects();
   const [items, setItems] = useState<Notification[] | null>(null);
   const [error, setError] = useState("");
 
@@ -279,6 +279,18 @@ export function Notifications({ onUnread }: { onUnread?: (count: number) => void
       (xs) =>
         xs?.map((x) => (x.id === n.id ? { ...x, read: true } : x)) ?? null,
     );
+  };
+  const answer = async (n: Notification, accept: boolean) => {
+    if (!n.invitation_id) return;
+    try {
+      const r = await (accept ? api.invitations.accept(n.invitation_id) : api.invitations.decline(n.invitation_id));
+      setItems((xs) => xs?.map((x) => (x.id === n.id ? { ...x, read: true, invitation_status: r.invitation.status } : x)) ?? null);
+      api.notifications.markRead(n.id).catch(() => undefined);
+      if (accept) void refresh(); // the new project shows up in the list and gets an address
+    } catch (e) {
+      setError(errorText(e));
+      load(); // someone may have cancelled it meanwhile
+    }
   };
   const readAll = async () => {
     await api.notifications.markAllRead().catch((e) => setError(errorText(e)));
@@ -322,7 +334,22 @@ export function Notifications({ onUnread }: { onUnread?: (count: number) => void
               <small className="ws-muted">{when(n.created_at)}</small>
             </span>
             <span className="set-note-acts">
-              {n.project_id && (
+              {n.invitation_status === 'pending' && (
+                <span className="ws-note-actions">
+                  <button type="button" className="btn btn-primary ws-sm" onClick={() => answer(n, true)}>
+                    Accept
+                  </button>
+                  <button type="button" className="btn ws-sm" onClick={() => answer(n, false)}>
+                    Decline
+                  </button>
+                </span>
+              )}
+              {n.invitation_status && n.invitation_status !== 'pending' && (
+                <span className="ws-note-status">
+                  {n.invitation_status === 'accepted' ? 'Accepted' : n.invitation_status === 'declined' ? 'Declined' : 'Cancelled'}
+                </span>
+              )}
+              {n.project_id && n.invitation_status !== 'pending' && n.invitation_status !== 'declined' && n.invitation_status !== 'cancelled' && (
                 <Link
                   className="ws-link"
                   to={`${path(n.project_id)}/bom`}

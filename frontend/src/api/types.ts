@@ -326,11 +326,36 @@ export interface Member {
 export interface Notification {
   id: string;
   project_id: string | null;
-  type: 'bom_updated' | 'critical_error' | 'member_invited' | 'role_changed' | 'backup_restored';
+  type: 'bom_updated' | 'critical_error' | 'member_invited' | 'role_changed' | 'backup_restored' | 'invitation' | 'invitation_accepted' | 'invitation_declined';
   title: string;
   body: string;
   read: boolean;
   created_at: string;
+  /** Set on an invitation: the notification offers Accept and Decline while this is pending. */
+  invitation_id: string | null;
+  invitation_status: InvitationStatus | null;
+  invitation_role: Role | null;
+}
+
+export type InvitationStatus = 'pending' | 'accepted' | 'declined' | 'cancelled';
+
+/** A registered user found by name or email when picking collaborators. */
+export interface CollaboratorHit {
+  id: string;
+  name: string;
+  email: string;
+  /** Already on the project, or already has a pending invitation. */
+  state: 'member' | 'invited' | null;
+}
+
+export interface PendingInvitation {
+  id: string;
+  role: Role;
+  status: InvitationStatus;
+  created_at: string;
+  user_id: string;
+  name: string;
+  email: string;
 }
 
 export interface ExportInfo {
@@ -363,6 +388,22 @@ export interface SubAssembly {
   created_at: string;
   source_project_id: string | null;
   item_count: number;
+  /** What is inside, for the card. */
+  preview: { designator: string; mpn: string; rail: string }[];
+}
+
+/** How a group of parts was laid out and wired, keyed by BOM item id when saving. */
+export interface SubAssemblyLayoutInput {
+  positions: Record<string, { x: number; y: number }>;
+  links: [string, string][];
+  rails: Record<string, { x: number; y: number; width: number }>;
+}
+
+/** The same layout as stored: parts are counted by their position in the group (0, 1, 2 ...). */
+export interface SubAssemblyLayout {
+  positions?: Record<string, { x: number; y: number }>;
+  links?: [number, number][];
+  rails?: Record<string, { x: number; y: number; width: number }>;
 }
 
 export interface AuditEntry {

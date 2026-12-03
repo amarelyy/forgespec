@@ -5,6 +5,7 @@ import { errorText, money, useSession } from './context';
 import { WsIcon } from './icons';
 import { Modal } from './Modal';
 import { useProjects } from './projects';
+import { ProjectMenu } from './ProjectMenu';
 
 export function Dashboard() {
   const { api } = useSession();
@@ -35,9 +36,9 @@ export function Dashboard() {
 
       <ul className="ws-cards">
         {projects?.map((p) => (
-          <li key={p.id}>
+          <li key={p.id} className="ws-cardwrap">
             <Link className="ws-card" to={`${path(p)}/bom`}>
-              <span className="ws-card-top">
+              <span className={`ws-card-top${p.role === 'admin' ? ' has-menu' : ''}`}>
                 <strong>{p.name}</strong>
                 <span className="ws-role">{p.role}</span>
               </span>
@@ -50,6 +51,7 @@ export function Dashboard() {
                 </span>
               </span>
             </Link>
+            {p.role === 'admin' && <ProjectMenu project={p} onDeleted={(id) => setProjects((xs) => xs && xs.filter((x) => x.id !== id))} />}
           </li>
         ))}
       </ul>

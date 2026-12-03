@@ -3,7 +3,7 @@ import type {
   AddItemInput, AttributeDef, AuditEntry, AuthSession, Backup, BomItem, BomTotals, BulkPatch, CompatibilityReport,
   Component, CustomPartInput, EvaluationSummary, ExportInfo, ExportOptions, ItemPatch, Member, Notification, ParsedQuantity,
   Project, Role, Rule, RuleBuilderMeta, RuleInput, SearchParams, SearchResult, SubAssembly, Template, User, VersionDiff,
-  VersionSummary,
+  VersionSummary, CollaboratorHit, InvitationStatus, PendingInvitation, SubAssemblyLayout, SubAssemblyLayoutInput,
 } from './types';
 
 const p = (id: string) => `/projects/${encodeURIComponent(id)}`;
@@ -127,10 +127,11 @@ export function createEndpoints(http: HttpClient) {
   // ---- Workspace > Sub-assemblies ----
   const subAssemblies = {
     list: () => http.get<{ sub_assemblies: SubAssembly[] }>('/sub-assemblies').then((r) => r.sub_assemblies),
-    create: (projectId: string, input: { name: string; description?: string; item_ids: string[] }) =>
+    create: (projectId: string, input: { name: string; description?: string; item_ids: string[]; layout?: SubAssemblyLayoutInput }) =>
       http.post<{ sub_assembly_id: string; item_count: number }>(`${p(projectId)}/sub-assemblies`, input),
+    /** `created_ids` follows the order of the saved parts; `layout` counts by that order. */
     importInto: (projectId: string, subAssemblyId: string) =>
-      http.post<{ imported: number; summary: EvaluationSummary; report: CompatibilityReport }>(`${p(projectId)}/sub-assemblies/${subAssemblyId}/import`),
+      http.post<{ imported: number; created_ids: string[]; layout: SubAssemblyLayout; summary: EvaluationSummary; report: CompatibilityReport }>(`${p(projectId)}/sub-assemblies/${subAssemblyId}/import`),
     remove: (id: string) => http.delete(`/sub-assemblies/${id}`),
   };
 
@@ -148,6 +149,18 @@ export function createEndpoints(http: HttpClient) {
     invite: (projectId: string, email: string, role: Role) => http.post<{ member: Member }>(`${p(projectId)}/members`, { email, role }).then((r) => r.member),
     setRole: (projectId: string, userId: string, role: Role) => http.patch(`${p(projectId)}/members/${userId}`, { role }),
     remove: (projectId: string, userId: string) => http.delete(`${p(projectId)}/members/${userId}`),
+    /** Registered users matching a name or email (admins only, 2+ characters). */
+    search: (projectId: string, q: string) => http.get<{ users: CollaboratorHit[] }>(`${p(projectId)}/collaborator-search`, { q }).then((r) => r.users),
+    pendingInvitations: (projectId: string) => http.get<{ invitations: PendingInvitation[] }>(`${p(projectId)}/invitations`).then((r) => r.invitations),
+    /** Nobody joins until they accept from their notifications. */
+    sendInvitation: (projectId: string, userId: string, role: Role) => http.post<{ invitation: PendingInvitation }>(`${p(projectId)}/invitations`, { user_id: userId, role }).then((r) => r.invitation),
+    cancelInvitation: (projectId: string, invitationId: string) => http.delete(`${p(projectId)}/invitations/${invitationId}`),
+  };
+
+  // ---- Answering an invitation, from the notification ----
+  const invitations = {
+    accept: (id: string) => http.post<{ invitation: { id: string; status: InvitationStatus; role: Role }; project_id: string }>(`/invitations/${id}/accept`),
+    decline: (id: string) => http.post<{ invitation: { id: string; status: InvitationStatus; role: Role }; project_id: string }>(`/invitations/${id}/decline`),
   };
 
   const audit = {
@@ -172,7 +185,7 @@ export function createEndpoints(http: HttpClient) {
     markAllRead: () => http.post('/notifications/read-all'),
   };
 
-  return { auth, projects, bom, library, rules, versions, subAssemblies, exports, team, audit, backups, notifications };
+  return { auth, projects, bom, library, rules, versions, subAssemblies, exports, team, invitations, audit, backups, notifications };
 }
 
 export type ForgeSpecEndpoints = ReturnType<typeof createEndpoints>;

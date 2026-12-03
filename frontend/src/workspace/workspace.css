@@ -287,3 +287,33 @@
 .rl-head strong{color:var(--ink);font:700 1rem var(--font-display)}
 .rl-meta{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin-top:auto}
 .rl-meta code{display:block;max-width:100%;padding:6px 8px;border-radius:6px;background:var(--sunk);border:1px solid var(--line);color:var(--ink);font:500 .78rem var(--font-mono);overflow-wrap:anywhere;white-space:pre-wrap}
+
+/* Project card menu */
+.ws-cardwrap{position:relative}
+.ws-card-top.has-menu{padding-right:34px}
+.ws-cardmenu{position:absolute;top:10px;right:10px}
+.ws-cardmenu .ws-pop{top:calc(100% + 4px)}
+.ws-dots{font-size:1.2rem;line-height:1;letter-spacing:0}
+.ws-warn{background:var(--err-bg);color:var(--err-text);border-radius:8px;padding:10px 12px;font-size:.88rem;margin:0}
+.ws-btn-danger{background:#c0392b;border-color:#c0392b;color:#fff}
+.ws-btn-danger:disabled{opacity:.45;cursor:not-allowed}
+.ws-people{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto}
+.ws-people li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+.ws-people small{display:block;color:var(--muted,#6b7280)}
+.ws-people .who{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ws-invrow{display:flex;gap:6px;align-items:center}
+.ws-invrow select{padding:4px 6px}
+.ws-sub{font:700 .8rem var(--font-body);margin:10px 0 4px}
+.ws-note-actions{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap}
+.ws-note-status{font:600 .78rem var(--font-body);color:var(--muted,#6b7280)}
+
+/* Sub-assemblies */
+.sa-h{font:700 1rem var(--font-display);margin:8px 0 0}
+.sa-cards{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;width:100%}
+.sa-card{display:flex;flex-direction:column;gap:8px;padding:14px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.sa-prev{list-style:none;margin:0;padding:0;font-size:.8rem;display:flex;flex-direction:column;gap:2px}
+.sa-prev i{opacity:.7}
+.sa-acts{display:flex;gap:8px;margin-top:auto;flex-wrap:wrap}
+.sa-form{width:100%;max-width:560px}
+.sa-rail{border:1px solid var(--line);border-radius:8px;padding:6px 10px;display:flex;flex-direction:column;gap:4px}
+.sa-part,.sa-all{flex-direction:row!important;align-items:center;gap:8px!important;font-weight:500!important}
