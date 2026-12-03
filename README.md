@@ -18,13 +18,13 @@ forgespec/
 ### Run it
 
 ```bash
-docker compose up -d postgres          # PostgreSQL 16 on :5432
+docker compose up -d postgres          # PostgreSQL 16 on :5433 (the container's 5432; change with POSTGRES_PORT)
 cd backend
 cp .env.example .env                   # set JWT_SECRET
 npm install
 npm run dev                            # migrates on start, API on http://localhost:4000/api/v1
 npm test                               # 40 tests, in-memory Postgres emulator, no DB needed
-TEST_DATABASE_URL=postgres://forgespec:forgespec@localhost:5432/forgespec npm test   # same suite on real PostgreSQL
+TEST_DATABASE_URL=postgres://forgespec:forgespec@localhost:5433/forgespec npm test   # same suite on real PostgreSQL
 ```
 
 `DISTRIBUTOR_PROVIDER=mock` (default) serves a built-in 10-part catalogue so everything works offline.
