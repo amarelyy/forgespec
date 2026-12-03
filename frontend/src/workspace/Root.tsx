@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Route, Routes, useNavigate } from 'react-router';
 import { App } from '../ui/App';
+import { RouteBoundary } from '../ui/ErrorBoundary';
 
 // The workspace (and its canvas library) is only downloaded when someone opens it.
 const WorkspaceRoutes = lazy(() => import('./WorkspaceRoutes'));
@@ -13,6 +14,7 @@ function Landing() {
 export function Root() {
   return (
     <BrowserRouter>
+      <RouteBoundary>
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route
@@ -24,6 +26,7 @@ export function Root() {
           }
         />
       </Routes>
+      </RouteBoundary>
     </BrowserRouter>
   );
 }

@@ -529,3 +529,9 @@ main section[id]{scroll-margin-top:72px}
 .lib-try button:hover{border-color:var(--ink)}
 .lib-section .plist{height:300px}
 @media (max-width:920px){.lib-section-grid{grid-template-columns:1fr}}
+
+/* ---------- crash screen: shown instead of a blank page when a page fails to render ---------- */
+.crash{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;background:var(--bg);color:var(--text)}
+.crash h1{font:800 1.6rem var(--font-display);color:var(--ink)}
+.crash p{max-width:42ch}
+.crash-acts{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:6px}
