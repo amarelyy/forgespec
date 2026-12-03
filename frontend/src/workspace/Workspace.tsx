@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Link, useOutletContext, useSearchParams } from 'react-router';
 import type { BomItem, BomTotals, Component, Project } from '../index';
 import { AddPart } from './AddPart';
-import { BoardCanvas } from './BoardCanvas';
+import { BoardCanvas, Shift } from './BoardCanvas';
 import { BomTable } from './BomTable';
 import { errorText, money, useSession } from './context';
 import { WsIcon } from './icons';
@@ -35,6 +35,8 @@ export function Workspace() {
   const [railGeo, setRailGeo] = useStored<Record<string, RailGeo>>(`fs.railgeo.${id}`, {});
   // Wires drawn straight between two parts, so parts can be chained into a circuit. Also kept in this browser.
   const [links, setLinks] = useStored<[string, string][]>(`fs.links.${id}`, []);
+  // How far each wire was pushed from its automatic route (by wire id).
+  const [shifts, setShifts] = useStored<Record<string, Shift>>(`fs.wireshift.${id}`, {});
   const [layoutRun, setLayoutRun] = useState(0);
   // The Compatibility report links here with ?part=<id>: open that part once the list has loaded.
   const [query] = useSearchParams();
@@ -132,7 +134,7 @@ export function Workspace() {
   if (!project || !bom) return <p className="ws-wait">Loading board...</p>;
 
   return (
-    <div className="ws-board">
+    <div className={`ws-board${item ? ' has-panel' : ''}`}>
       {actions &&
         createPortal(
           <>
@@ -171,6 +173,8 @@ export function Workspace() {
               onMove={(itemId, p) => setPositions((old) => ({ ...old, [itemId]: p }))}
               onRailMove={moveRail}
               onRailResize={resizeRail}
+              shifts={shifts}
+              onShift={(wire, dx, dy) => setShifts((old) => ({ ...old, [wire]: { dx, dy } }))}
             />
             {!lanes.length && <p className="ws-empty">The board is empty. Add a part to start.</p>}
           </div>
@@ -188,7 +192,7 @@ export function Workspace() {
             </>
           )}
           {view !== 'list' && (
-            <button type="button" className="btn ws-sm" onClick={() => (setPositions({}), setRailGeo({}), setLayoutRun((n) => n + 1))}>
+            <button type="button" className="btn ws-sm" onClick={() => (setPositions({}), setRailGeo({}), setShifts({}), setLayoutRun((n) => n + 1))}>
               Auto-layout
             </button>
           )}
@@ -196,8 +200,8 @@ export function Workspace() {
         {notice && <p className="ws-toast" role="status">{notice}</p>}
       </div>
 
-      <aside className={`ws-panel${item ? ' is-part' : ''}`} aria-label="Details">
-        {item ? (
+      {item && (
+        <aside className="ws-panel is-part" aria-label="Details">
           <PartPanel
             key={`${item.id}-${item.updated_at}-${JSON.stringify(item.specs)}`}
             item={item}
@@ -212,33 +216,8 @@ export function Workspace() {
               change(() => api.bom.remove(id, item.id));
             }}
           />
-        ) : (
-          <>
-            <h2>Board checks</h2>
-            <p className="ws-muted">
-              {canEdit ? 'Select a part to edit it. Drag from a part port to another rail to wire it there too, or to another part to wire the two together. Drag a rail to move it with its parts, or pull its ends to change its length. Click an added wire to remove it.' : 'Select a part to inspect it. You have view only access.'}
-            </p>
-            {problems.length ? (
-              <ul className="ws-issues">
-                {problems.map((p) => (
-                  <li key={p.id} className={`is-${p.compatibility.status}`}>
-                    <button type="button" onClick={() => setSelected(p.id)}>
-                      <b>
-                        {p.designator} {p.component.mpn}
-                      </b>
-                      {p.compatibility.issues.map((i) => (
-                        <span key={`${i.rule_id}${i.message}`}>{issueText(i.message, i.rule_name)}</span>
-                      ))}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="pill p-ok ws-allok">{items.length ? 'All checks pass' : 'Nothing to check yet'}</p>
-            )}
-          </>
-        )}
-      </aside>
+        </aside>
+      )}
 
       <footer className="ws-status">
         <span className={errors ? 'is-error' : ''}>{errors} parts with errors</span>

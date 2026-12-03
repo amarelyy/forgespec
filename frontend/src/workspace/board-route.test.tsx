@@ -38,7 +38,7 @@ describe('project board route', () => {
 
   it('shows the board at /projects/<name>/bom', async () => {
     await open('/projects/projek-besar/bom');
-    expect(await screen.findByText('Board checks', {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Add part/ }, { timeout: 4000 })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to projects' })).toBeInTheDocument();
   });
 

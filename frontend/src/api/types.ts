@@ -255,6 +255,8 @@ export interface Rule {
 export interface RuleInput {
   name: string;
   description?: string;
+  /** The group it is listed under, e.g. "Aerodynamics". */
+  category?: string;
   severity: Severity;
   kind: RuleKind;
   applies_a?: string;

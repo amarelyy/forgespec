@@ -20,6 +20,8 @@ import {
 const ruleBody = z.object({
   name: z.string().trim().min(1).max(120),
   description: z.string().max(500).optional(),
+  /** The group the rule is listed under, e.g. "Aerodynamics". Empty means "custom". */
+  category: z.string().trim().max(40).optional(),
   severity: z.enum(['error', 'warning']),
   kind: z.enum(['single', 'pair', 'aggregate']),
   applies_a: z.string().max(500).optional(),

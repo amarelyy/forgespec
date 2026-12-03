@@ -1,23 +1,54 @@
-import { useEffect, useMemo, useState } from 'react';
-import type { Rule } from '../index';
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router';
+import type { CompatibilityReport, ReportEntry, Rule, RuleBuilderMeta, RuleKind, Severity } from '../index';
 import { errorText, useSession } from './context';
-import { useProject } from './projects';
+import { Modal } from './Modal';
+import { useProject, useProjects } from './projects';
 
-/** The groups rules are listed under, in this order. Anything with another category goes under "Custom rules". */
-const GROUPS: { id: string; title: string; about: string }[] = [
+/** Groups with a fixed title and order. Any other category a rule carries becomes a group of its own, named as typed. */
+const KNOWN: { id: string; title: string; about: string }[] = [
   { id: 'voltage', title: 'Voltage', about: 'Is every part getting a voltage it can take?' },
   { id: 'current', title: 'Current', about: 'Can the supply deliver what the parts on its rail draw?' },
+  { id: 'thermal', title: 'Temperature', about: 'Are the operating temperatures sensible?' },
   { id: 'physical', title: 'Physical fit', about: 'Will the parts fit on the board and inside the enclosure?' },
   { id: 'custom', title: 'Custom rules', about: 'Rules written for one project.' },
 ];
 
-const KIND: Record<Rule['kind'], string> = {
+const KIND: Record<RuleKind, string> = {
   single: 'Checks one part',
   pair: 'Checks pairs of parts',
   aggregate: 'Checks a total',
 };
 
-function RuleCard({ rule }: { rule: Rule }) {
+const groupId = (category: string) => (category || 'custom').trim().toLowerCase();
+const titleOf = (category: string) => KNOWN.find((g) => g.id === groupId(category))?.title ?? (category.trim().charAt(0).toUpperCase() + category.trim().slice(1));
+
+/** What running the rule on the board's parts gave, from the compatibility report. */
+function Result({ entries, path }: { entries: ReportEntry[]; path: string }) {
+  const failed = entries.filter((e) => e.status === 'failed');
+  if (failed.length) {
+    return (
+      <div className="rl-result is-fail">
+        {failed.map((e, i) => (
+          <p key={i}>
+            <span className={e.severity === 'error' ? 'pill p-err' : 'pill p-warn'}>Failing</span> {e.message}{' '}
+            {e.items.map((it) => (
+              <Link key={it.id} className="cp-part" to={`${path}/bom?part=${encodeURIComponent(it.id)}`}>
+                {it.designator || it.mpn}
+              </Link>
+            ))}
+          </p>
+        ))}
+      </div>
+    );
+  }
+  if (entries.some((e) => e.status === 'passed')) return <div className="rl-result"><span className="pill p-ok">Passing on this board</span></div>;
+  if (entries.length) return <div className="rl-result"><span className="ws-muted">Not applicable: the parts on this board lack the data it needs.</span></div>;
+  return <div className="rl-result"><span className="ws-muted">Not checked yet.</span></div>;
+}
+
+function RuleCard({ rule, entries, path, onDelete }: { rule: Rule; entries?: ReportEntry[]; path: string; onDelete?: () => void }) {
+  const [sure, setSure] = useState(false);
   return (
     <li className="rl-card">
       <div className="rl-head">
@@ -29,51 +60,305 @@ function RuleCard({ rule }: { rule: Rule }) {
         <span className="ws-role">{KIND[rule.kind]}</span>
         <code title="The formula the check runs">{rule.formula}</code>
       </div>
+      {entries && <Result entries={entries} path={path} />}
+      {onDelete && (
+        <div className="rl-acts">
+          {sure ? (
+            <>
+              <span className="ws-muted">Delete this rule?</span>
+              <button type="button" className="btn ws-sm" onClick={() => setSure(false)}>
+                No
+              </button>
+              <button type="button" className="btn ws-sm ws-btn-danger" onClick={onDelete}>
+                Yes, delete
+              </button>
+            </>
+          ) : (
+            <button type="button" className="btn ws-sm" aria-label={`Delete ${rule.name}`} onClick={() => setSure(true)}>
+              Delete
+            </button>
+          )}
+        </div>
+      )}
     </li>
   );
 }
 
+const NEW_GROUP = '__new';
+
+function AddRule({ groups, onClose, onSaved }: { groups: string[]; onClose: () => void; onSaved: () => void }) {
+  const { api } = useSession();
+  const project = useProject()!;
+  const [meta, setMeta] = useState<RuleBuilderMeta | null>(null);
+  const [group, setGroup] = useState(groups[0] ?? NEW_GROUP);
+  const [fresh, setFresh] = useState('');
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [severity, setSeverity] = useState<Severity>('error');
+  const [kind, setKind] = useState<RuleKind>('single');
+  const [appliesA, setAppliesA] = useState('');
+  const [appliesB, setAppliesB] = useState('');
+  const [formula, setFormula] = useState('');
+  const [problems, setProblems] = useState<string[]>([]);
+  const [valid, setValid] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api.rules.builderMeta().then(setMeta, () => undefined);
+  }, [api]);
+
+  const input = () => ({
+    name: name.trim(),
+    description: description.trim() || undefined,
+    category: (group === NEW_GROUP ? fresh : group).trim() || 'custom',
+    severity,
+    kind,
+    applies_a: appliesA.trim() || undefined,
+    applies_b: kind === 'single' ? undefined : appliesB.trim() || undefined,
+    formula: formula.trim(),
+  });
+  const touched = () => (setValid(false), setProblems([]));
+
+  const check = async () => {
+    setError('');
+    try {
+      const r = await api.rules.validate(project.id, input());
+      setValid(r.valid);
+      setProblems(r.errors);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await api.rules.createCustom(project.id, input());
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  };
+  const part = 'a';
+
+  return (
+    <Modal title="Add a rule" onClose={onClose}>
+      <form className="ws-form rl-form" onSubmit={save}>
+        <label>
+          Group
+          <select value={group} onChange={(e) => setGroup(e.target.value)}>
+            {groups.map((g) => (
+              <option key={g} value={g}>
+                {g === 'custom' ? 'Custom rules' : g}
+              </option>
+            ))}
+            <option value={NEW_GROUP}>New group...</option>
+          </select>
+        </label>
+        {group === NEW_GROUP && (
+          <label>
+            Group name
+            <input value={fresh} onChange={(e) => setFresh(e.target.value)} placeholder="e.g. Aerodynamics" maxLength={40} autoFocus />
+          </label>
+        )}
+        <label>
+          Name
+          <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} />
+        </label>
+        <label>
+          What it checks
+          <input value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} />
+        </label>
+        <div className="ws-fields rl-two">
+          <label>
+            Severity
+            <select value={severity} onChange={(e) => setSeverity(e.target.value as Severity)}>
+              <option value="error">Error</option>
+              <option value="warning">Warning</option>
+            </select>
+          </label>
+          <label>
+            Kind
+            <select value={kind} onChange={(e) => (setKind(e.target.value as RuleKind), touched())}>
+              {(['single', 'pair', 'aggregate'] as RuleKind[]).map((k) => (
+                <option key={k} value={k}>
+                  {KIND[k]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <label>
+          Applies to {kind === 'single' ? 'parts where (optional)' : 'part a where (optional)'}
+          <input value={appliesA} onChange={(e) => (setAppliesA(e.target.value), touched())} placeholder='a.category == "mcu"' />
+        </label>
+        {kind !== 'single' && (
+          <label>
+            Compared with part b where (optional)
+            <input value={appliesB} onChange={(e) => (setAppliesB(e.target.value), touched())} placeholder="a.rail == b.rail" />
+          </label>
+        )}
+        <label>
+          Must be true
+          <input value={formula} onChange={(e) => (setFormula(e.target.value), touched())} required placeholder={kind === 'single' ? 'a.voltage_min <= a.voltage_max' : 'a.output_voltage <= b.voltage_max'} />
+        </label>
+        {meta && (
+          <details className="rl-attrs">
+            <summary>Values you can use</summary>
+            <p className="ws-muted">Click one to add it to the formula. Functions: {meta.functions.join(', ')}</p>
+            <div className="rl-chips">
+              {meta.attributes.map((a) => (
+                <button key={a.key} type="button" className="cp-part" title={a.description || a.label} onClick={() => (setFormula((f) => `${f}${f && !f.endsWith(' ') ? ' ' : ''}${part}.${a.key}`), touched())}>
+                  {a.label}
+                  {a.unit ? ` (${a.unit})` : ''}
+                </button>
+              ))}
+            </div>
+          </details>
+        )}
+        {problems.map((p) => (
+          <p key={p} className="ws-error" role="alert">{p}</p>
+        ))}
+        {valid && <p className="ws-muted" role="status">The formula is valid.</p>}
+        {error && <p className="ws-error" role="alert">{error}</p>}
+        <div className="ws-confirm">
+          <button type="button" className="btn" onClick={check} disabled={!formula.trim()}>
+            Check formula
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy || !name.trim() || !formula.trim()}>
+            {busy ? 'Saving...' : 'Add rule'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 /**
- * Rule Engine, read only for now: every rule that checks the BOM, grouped by what it is about.
- * Inside a project the project's own rules are listed too.
+ * Rule Engine: every rule that checks the BOM, grouped by what it is about. Inside a project each rule also shows what
+ * it found on this board's actual parts, and editors can add their own rules under any group, new names included.
  */
 export function Rules() {
   const { api } = useSession();
   const project = useProject();
+  const { path } = useProjects();
   const [rules, setRules] = useState<Rule[] | null>(null);
+  const [report, setReport] = useState<CompatibilityReport | null>(null);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [only, setOnly] = useState<string>('all');
+  const [adding, setAdding] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const canEdit = !!project && project.role !== 'viewer';
 
+  const load = useCallback(async () => {
+    setError('');
+    try {
+      if (project) {
+        const [r, rep] = await Promise.all([api.rules.forProject(project.id), api.rules.report(project.id).catch(() => null)]);
+        setRules([...r.prebuilt, ...r.custom]);
+        setReport(rep);
+      } else setRules(await api.rules.prebuilt());
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }, [api, project]);
   useEffect(() => {
     setRules(null);
+    setReport(null);
+    void load();
+  }, [load]);
+
+  const runChecks = async () => {
+    if (!project) return;
+    setBusy(true);
     setError('');
-    const load = project ? api.rules.forProject(project.id).then((r) => [...r.prebuilt, ...r.custom]) : api.rules.prebuilt();
-    load.then(setRules, (e) => setError(errorText(e)));
-  }, [api, project]);
+    try {
+      setReport((await api.rules.evaluate(project.id)).report);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async (rule: Rule) => {
+    if (!project) return;
+    try {
+      await api.rules.removeCustom(project.id, rule.id);
+      await load();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  const byRule = useMemo(() => {
+    const m = new Map<string, ReportEntry[]>();
+    if (report) for (const e of [...report.errors, ...report.warnings, ...report.passed, ...report.skipped]) m.set(e.rule_id, [...(m.get(e.rule_id) ?? []), e]);
+    return m;
+  }, [report]);
 
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const shown = (rules ?? []).filter((r) => !q || `${r.name} ${r.description} ${r.formula}`.toLowerCase().includes(q));
-    const known = new Set(GROUPS.map((g) => g.id));
-    return GROUPS.map((g) => ({ ...g, rules: shown.filter((r) => (known.has(r.category) ? r.category : 'custom') === g.id) })).filter((g) => g.rules.length || (!q && g.id === 'custom' && !!project));
+    const shown = (rules ?? []).filter((r) => !q || `${r.name} ${r.description} ${r.formula} ${r.category}`.toLowerCase().includes(q));
+    const ids = new Map<string, { id: string; title: string; about: string }>();
+    for (const g of KNOWN) ids.set(g.id, g);
+    for (const r of rules ?? []) {
+      const id = groupId(r.category);
+      if (!ids.has(id)) ids.set(id, { id, title: titleOf(r.category), about: 'Rules written for this project.' });
+    }
+    const order = [...KNOWN.map((g) => g.id), ...[...ids.keys()].filter((k) => !KNOWN.some((g) => g.id === k)).sort()];
+    return order
+      .map((id) => ({ ...ids.get(id)!, rules: shown.filter((r) => groupId(r.category) === id) }))
+      .filter((g) => g.rules.length || (!q && g.id === 'custom' && !!project));
   }, [rules, query, project]);
 
+  // Names offered when adding a rule: the groups that exist, with the ones the user made themselves first.
+  const groupNames = useMemo(() => {
+    const own = [...new Set((rules ?? []).filter((r) => !r.builtin).map((r) => titleOf(r.category)))].filter((t) => t !== 'Custom rules');
+    return [...own, ...KNOWN.filter((g) => g.id !== 'custom').map((g) => g.title), 'Custom rules'].filter((v, i, a) => a.indexOf(v) === i).map((t) => (t === 'Custom rules' ? 'custom' : t));
+  }, [rules]);
+
   const total = rules?.length ?? 0;
+  const nav = [{ id: 'all', title: 'All' }, ...groups.map((g) => ({ id: g.id, title: g.title }))];
   return (
     <section className="ws-page rl-page">
       <div className="ws-pagehead">
         <h1>Rules</h1>
-        {rules && <span className="ws-muted">{total} {total === 1 ? 'rule' : 'rules'} check your parts</span>}
+        <span className="rl-top">
+          {rules && <span className="ws-muted">{total} {total === 1 ? 'rule' : 'rules'}</span>}
+          {project && (
+            <button type="button" className="btn ws-sm" onClick={runChecks} disabled={busy}>
+              {busy ? 'Checking...' : 'Run checks now'}
+            </button>
+          )}
+          {canEdit && (
+            <button type="button" className="btn btn-primary ws-sm" onClick={() => setAdding(true)}>
+              Add rule
+            </button>
+          )}
+        </span>
       </div>
       <p className="ws-muted">
-        Every time the parts list changes, ForgeSpec runs these checks and flags what does not fit. Rules are grouped by what they look at.
+        {project
+          ? 'Every time the parts list changes, these checks run on this board\'s actual parts, rails included. Each rule shows what it found.'
+          : 'Open a project to see how these checks do on its parts, and to add your own rules.'}
       </p>
+      {report && project && (
+        <p className="rl-summary" role="status">
+          <span className={report.summary.errors ? 'pill p-err' : 'pill p-ok'}>{report.summary.errors} {report.summary.errors === 1 ? 'error' : 'errors'}</span>
+          <span className={report.summary.warnings ? 'pill p-warn' : 'pill p-ok'}>{report.summary.warnings} {report.summary.warnings === 1 ? 'warning' : 'warnings'}</span>
+          <span className="pill p-ok">{report.summary.passed} passed</span>
+        </p>
+      )}
 
       <div className="rl-bar">
         <input type="search" placeholder="Search rules" aria-label="Search rules" value={query} onChange={(e) => setQuery(e.target.value)} />
         <div className="ws-switch" role="group" aria-label="Group">
-          {[{ id: 'all', title: 'All' }, ...GROUPS].map((g) => (
+          {nav.map((g) => (
             <button key={g.id} type="button" aria-pressed={only === g.id} onClick={() => setOnly(g.id)}>
               {g.title}
             </button>
@@ -96,15 +381,17 @@ export function Rules() {
             {g.rules.length ? (
               <ul className="rl-list">
                 {g.rules.map((r) => (
-                  <RuleCard key={r.id} rule={r} />
+                  <RuleCard key={r.id} rule={r} path={project ? path(project) : ''} entries={project ? byRule.get(r.id) ?? [] : undefined} onDelete={canEdit && !r.builtin ? () => remove(r) : undefined} />
                 ))}
               </ul>
             ) : (
-              <p className="ws-muted">No custom rules in this project yet.</p>
+              <p className="ws-muted">No custom rules in this project yet.{canEdit && ' Use Add rule to write one.'}</p>
             )}
           </section>
         ))}
       {rules && !groups.some((g) => g.rules.length) && query && <p className="ws-muted">No rule matches "{query}".</p>}
+
+      {adding && <AddRule groups={groupNames} onClose={() => setAdding(false)} onSaved={load} />}
     </section>
   );
 }

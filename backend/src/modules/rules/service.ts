@@ -139,6 +139,7 @@ export async function getReport(q: Queryable, projectId: string) {
 export interface RuleInput {
   name: string;
   description?: string;
+  category?: string;
   severity: 'error' | 'warning';
   kind: 'single' | 'pair' | 'aggregate';
   applies_a?: string;
@@ -158,9 +159,9 @@ export async function createCustomRule(q: Queryable, projectId: string, userId: 
   assertValid(input);
   const rows = await many<RuleRow>(
     q,
-    `insert into rules (id, project_id, name, description, severity, kind, applies_a, applies_b, formula, enabled, builtin, created_by)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,false,$11) returning *`,
-    [newId(), projectId, input.name, input.description ?? '', input.severity, input.kind, input.applies_a ?? '', input.applies_b ?? '', input.formula, input.enabled ?? true, userId],
+    `insert into rules (id, project_id, name, description, severity, kind, applies_a, applies_b, formula, enabled, builtin, created_by, category)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,false,$11,$12) returning *`,
+    [newId(), projectId, input.name, input.description ?? '', input.severity, input.kind, input.applies_a ?? '', input.applies_b ?? '', input.formula, input.enabled ?? true, userId, input.category?.trim() || 'custom'],
   );
   return rows[0];
 }
@@ -172,9 +173,9 @@ export async function updateCustomRule(q: Queryable, projectId: string, ruleId: 
   assertValid(merged);
   const rows = await many<RuleRow>(
     q,
-    `update rules set name=$3, description=$4, severity=$5, kind=$6, applies_a=$7, applies_b=$8, formula=$9, enabled=$10, updated_at=now()
+    `update rules set name=$3, description=$4, severity=$5, kind=$6, applies_a=$7, applies_b=$8, formula=$9, enabled=$10, category=$11, updated_at=now()
       where id=$1 and project_id=$2 returning *`,
-    [ruleId, projectId, merged.name, merged.description ?? '', merged.severity, merged.kind, merged.applies_a ?? '', merged.applies_b ?? '', merged.formula, merged.enabled],
+    [ruleId, projectId, merged.name, merged.description ?? '', merged.severity, merged.kind, merged.applies_a ?? '', merged.applies_b ?? '', merged.formula, merged.enabled, merged.category?.trim() || 'custom'],
   );
   return rows[0];
 }

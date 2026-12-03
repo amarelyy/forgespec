@@ -59,7 +59,8 @@
 .ws-card strong{color:var(--ink);font:700 1.05rem var(--font-display)}
 .ws-metrics{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:auto;color:var(--ink);font-weight:600}
 
-.ws-board{height:100%;display:grid;grid-template:"stage panel" minmax(0,1fr) "status status" 34px / minmax(0,1fr) 320px}
+.ws-board{height:100%;display:grid;grid-template:"stage" minmax(0,1fr) "status" 34px / minmax(0,1fr)}
+.ws-board.has-panel{grid-template:"stage panel" minmax(0,1fr) "status status" 34px / minmax(0,1fr) 320px}
 .ws-stage{grid-area:stage;position:relative;display:grid;grid-template-rows:minmax(0,1fr);min-width:0;min-height:0}
 .ws-stage.view-split{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}
 .ws-canvas{position:relative;min-width:0;min-height:0;background:var(--bg)}
@@ -77,7 +78,7 @@
 .ws-rail:hover .ws-rail-grip::before,.ws-rail-grip:hover::before{opacity:1}
 .ws-rail-grip.is-left{left:-7px}.ws-rail-grip.is-right{right:-7px}
 .ws-rail-name{font:700 .95rem var(--font-mono);color:var(--accent-text);background:var(--accent-soft);padding:3px 10px;border-radius:6px 6px 0 0}
-.ws .react-flow__handle.ws-rail-handle{left:0;bottom:-9px;width:100%;height:14px;transform:none;border:0;border-radius:0;background:transparent;min-width:0}
+.ws .react-flow__handle.ws-rail-handle{left:0;bottom:-10px;width:100%;height:8px;transform:none;border:0;border-radius:0;background:transparent;min-width:0}
 .ws .react-flow__handle.ws-port{width:12px;height:12px;background:var(--surface);border:2px solid #6b7280}
 .ws-part{display:flex;flex-direction:column;gap:2px;padding:9px 12px;background:var(--surface);border:1.5px solid var(--line);border-radius:10px;box-shadow:var(--shadow);cursor:pointer;color:var(--text)}
 .ws-part strong{color:var(--ink);font-size:.86rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -335,3 +336,22 @@
 .ex-opts{display:flex;gap:18px;border:0;padding:0;margin:0;flex-wrap:wrap}
 .ex-opts legend{font:700 .8rem var(--font-body);margin-bottom:6px;padding:0}
 .ex-opts label{display:flex;align-items:center;gap:8px;font-size:.88rem}
+
+/* Rules: results, add rule */
+.rl-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.rl-summary{display:flex;gap:8px;flex-wrap:wrap;margin:0}
+.rl-result{margin-top:4px;font-size:.84rem;display:flex;flex-direction:column;gap:4px}
+.rl-result p{margin:0;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.rl-acts{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:4px}
+.rl-form{max-width:520px}
+.rl-two{grid-template-columns:1fr 1fr}
+.rl-attrs summary{cursor:pointer;font:600 .8rem var(--font-body)}
+.rl-chips{display:flex;flex-wrap:wrap;gap:6px;max-height:140px;overflow:auto;margin-top:6px}
+.rl-chips .cp-part{background:none;cursor:pointer}
+
+/* Wires you can click and push around */
+.ws-rail.is-picked{filter:drop-shadow(0 0 5px var(--accent))}
+.ws-rail.is-picked .ws-rail-name{outline:2px solid var(--accent)}
+.ws-shift{position:absolute;pointer-events:all;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;border:2px solid var(--surface);background:var(--accent);color:#fff;font:700 .95rem/1 var(--font-body);cursor:move;box-shadow:var(--shadow);touch-action:none}
+.ws .react-flow__edge{cursor:pointer}
+.ws .react-flow__edge path.ws-wire.is-picked{stroke:var(--accent);stroke-width:4;filter:drop-shadow(0 0 4px var(--accent))}

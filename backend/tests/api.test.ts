@@ -85,6 +85,12 @@ describe('ForgeSpec API: user stories end to end', () => {
     });
     expect(rule.status).toBe(201);
     expect(rule.body.report.warnings[0].rule_name).toBe('MCU needs 2A headroom');
+    expect(rule.body.rule.category).toBe('custom');
+    const grouped = await c.post(`/projects/${p.id}/rules/custom`).send({ name: 'Mass limit', category: ' Aerodynamics ', severity: 'error', kind: 'single', formula: 'a.quantity <= 99' });
+    expect(grouped.body.rule.category).toBe('Aerodynamics');
+    const listed = (await c.get(`/projects/${p.id}/rules`)).body;
+    expect(listed.custom.map((r: { category: string }) => r.category)).toContain('Aerodynamics');
+    expect(listed.prebuilt.map((r: { category: string }) => r.category)).toContain('thermal');
   });
 
   it('US-07: commits, history and diff including the uncommitted working copy', async () => {
@@ -435,8 +441,8 @@ describe('ForgeSpec API: user stories end to end', () => {
     expect(parsed.body).toMatchObject({ value: 0.1, unit: 'A', status: 'ok' });
     expect((await as(u.token).get('/rules/attributes')).body.attributes.length).toBeGreaterThan(10);
     const prebuilt = (await as(u.token).get('/rules/prebuilt')).body.rules;
-    expect(prebuilt.length).toBe(5);
-    expect(prebuilt.map((r: any) => r.category).sort()).toEqual(['current', 'physical', 'physical', 'voltage', 'voltage']);
+    expect(prebuilt.length).toBe(8);
+    expect(prebuilt.map((r: any) => r.category).sort()).toEqual(['current', 'current', 'physical', 'physical', 'thermal', 'voltage', 'voltage', 'voltage']);
   });
 });
 
