@@ -22,9 +22,12 @@ import { CARD_W, cardSpecs, Lane, MIN_RAIL, Point, RAIL_H, railLabel } from './l
 type RailNode = Node<{ rail: string; width: number; x: number; onResize: (rail: string, x: number, width: number) => void }, 'rail'>;
 type PartNode = Node<{ item: BomItem }, 'part'>;
 /** A part's wire down from a rail. The main rail's wire is fixed; a wire to an extra rail can be selected and removed. */
-type WireEdge = Edge<{ left: number; right: number; tone: string; extra?: boolean; selected?: boolean; canEdit?: boolean; onRemove?: () => void }, 'wire'>;
+type WireEdge = Edge<{ left: number; right: number; tone: string; extra?: boolean; selected?: boolean; canEdit?: boolean; onRemove?: () => void; net?: boolean; dim?: boolean }, 'wire'>;
 /** A wire drawn straight between two parts (not via a rail), so parts can be chained into a circuit. */
-type LinkEdge = Edge<{ selected: boolean; canEdit: boolean; onRemove: () => void }, 'link'>;
+type LinkEdge = Edge<{ selected: boolean; canEdit: boolean; onRemove: () => void; net?: boolean; dim?: boolean }, 'link'>;
+
+/** What a wire looks like while a net is lit: the wires in it are bold, the rest step back. */
+const netClass = (d: { net?: boolean; dim?: boolean }) => `${d.net ? ' is-net' : ''}${d.dim ? ' is-dim' : ''}`;
 
 const railId = (rail: string) => `rail:${rail}`;
 
@@ -115,19 +118,26 @@ function Wire({ sourceY, targetX, targetY, data }: EdgeProps<WireEdge>) {
   const d = data!;
   const tap = Math.min(Math.max(targetX, d.left + 14), d.right - 14);
   const mid = (sourceY + targetY) / 2;
+  const tone = d.extra || d.selected ? 'extra' : d.tone;
   return (
     <>
-      <BaseEdge className={`ws-wire is-${d.tone}${d.extra ? ' is-extra' : ''}${d.selected ? ' is-picked' : ''}`} path={`M ${tap},${sourceY} V ${mid} H ${targetX} V ${targetY}`} interactionWidth={d.extra ? 22 : 0} />
+      <BaseEdge className={`ws-wire is-${d.tone}${d.extra ? ' is-extra' : ''}${d.selected ? ' is-picked' : ''}${netClass(d)}`} path={`M ${tap},${sourceY} V ${mid} H ${targetX} V ${targetY}`} interactionWidth={d.extra ? 22 : 0} />
+      {/* Dots where the wire leaves the rail and where it lands on the part, like the junctions on a schematic. */}
+      <circle className={`ws-junction is-${tone}${netClass(d)}`} cx={tap} cy={sourceY} r={4.5} />
+      <circle className={`ws-junction is-${tone}${netClass(d)}`} cx={targetX} cy={targetY} r={3.5} />
       {d.extra && d.selected && d.canEdit && <RemoveButton x={(tap + targetX) / 2} y={mid} onClick={d.onRemove!} />}
     </>
   );
 }
 
 function LinkWire({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data }: EdgeProps<LinkEdge>) {
-  const [path, labelX, labelY] = getSmoothStepPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, borderRadius: 10 });
+  // Square corners, like a schematic: the wire only ever runs along or across.
+  const [path, labelX, labelY] = getSmoothStepPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, borderRadius: 0, offset: 24 });
   return (
     <>
-      <BaseEdge className={`ws-linkwire${data!.selected ? ' is-sel' : ''}`} path={path} interactionWidth={22} />
+      <BaseEdge className={`ws-linkwire${data!.selected ? ' is-sel' : ''}${netClass(data!)}`} path={path} interactionWidth={22} />
+      <circle className={`ws-junction is-extra${netClass(data!)}`} cx={sourceX} cy={sourceY} r={3.5} />
+      <circle className={`ws-junction is-extra${netClass(data!)}`} cx={targetX} cy={targetY} r={3.5} />
       {data!.selected && data!.canEdit && <RemoveButton x={labelX} y={labelY} onClick={data!.onRemove} />}
     </>
   );
@@ -231,7 +241,27 @@ export function BoardCanvas({ lanes, selected, canEdit, links, onSelect, onWire,
     const id = `link:${a}:${b}`;
     return [{ id, type: 'link' as const, source: a, target: b, sourceHandle: from, targetHandle: to, data: { selected: id === selWire, canEdit, onRemove: () => (setSelWire(null), onUnlink(a, b)) } }];
   });
-  const edges: (WireEdge | LinkEdge)[] = [...railWires, ...linkWires];
+  const wires: (WireEdge | LinkEdge)[] = [...railWires, ...linkWires];
+
+  // Light up everything electrically joined to the selected part or wire: walk from it along rails and wires.
+  const edges = ((): (WireEdge | LinkEdge)[] => {
+    const start = selected ? [selected] : wires.filter((e) => e.id === selWire).flatMap((e) => [e.source, e.target]);
+    if (!start.length) return wires;
+    const seen = new Set(start);
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const e of wires) {
+        if (seen.has(e.source) !== seen.has(e.target)) {
+          seen.add(e.source).add(e.target);
+          grew = true;
+        }
+      }
+    }
+    return wires.map((e) => {
+      const net = seen.has(e.source) && seen.has(e.target);
+      return { ...e, data: { ...e.data!, net, dim: !net } } as WireEdge | LinkEdge;
+    });
+  })();
 
   const connect = ({ source, target }: Connection) => {
     if (!source || !target || source === target) return;
@@ -282,6 +312,8 @@ export function BoardCanvas({ lanes, selected, canEdit, links, onSelect, onWire,
       connectionLineStyle={{ stroke: 'var(--accent)', strokeWidth: 2.5 }}
       deleteKeyCode={null}
       connectionRadius={48}
+      snapToGrid
+      snapGrid={[10, 10]}
       fitView
       fitViewOptions={{ padding: { top: '70px', right: '24px', bottom: '24px', left: '24px' }, maxZoom: 1.1 }}
       minZoom={0.3}

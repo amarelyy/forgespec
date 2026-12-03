@@ -92,6 +92,14 @@
 .ws .react-flow__edge path.ws-linkwire{stroke:var(--accent);stroke-width:2.5;fill:none;stroke-linecap:round;transition:stroke-width .15s}
 .ws .react-flow__edge:hover path.ws-linkwire{stroke-width:3.5}
 .ws .react-flow__edge path.ws-linkwire.is-sel{stroke-width:4;filter:drop-shadow(0 0 4px var(--accent))}
+/* Junction dots and the lit net. */
+.ws .ws-junction{fill:#9ca3af;stroke:var(--surface);stroke-width:1.5}
+.ws .ws-junction.is-warning{fill:var(--warn)}
+.ws .ws-junction.is-error{fill:var(--err)}
+.ws .ws-junction.is-sel,.ws .ws-junction.is-extra{fill:var(--accent)}
+.ws .react-flow__edge path.is-net{stroke-width:3.5;filter:drop-shadow(0 0 3px var(--accent))}
+.ws .react-flow__edge path.is-dim,.ws .react-flow__edge circle.is-dim{opacity:.3}
+.ws .react-flow__edge circle.is-net{r:5px}
 .ws-unlink{position:absolute;pointer-events:all;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;border:2px solid var(--surface);background:var(--err);color:#fff;font:700 1rem/1 var(--font-body);cursor:pointer;box-shadow:var(--shadow)}
 .ws-unlink:hover{transform-origin:center;filter:brightness(1.1)}
 .ws .react-flow__edge path.ws-wire{stroke:#9ca3af;stroke-width:2}
