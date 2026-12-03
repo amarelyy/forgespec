@@ -12,6 +12,8 @@ import { Settings } from './Settings';
 import { Shell } from './Shell';
 import { Soon } from './Soon';
 import { SubAssemblies } from './SubAssemblies';
+import { Compatibility } from './Compatibility';
+import { ExportPage } from './ExportPage';
 import { Workspace } from './Workspace';
 import '@xyflow/react/dist/style.css';
 import './workspace.css';
@@ -54,9 +56,9 @@ export default function WorkspaceRoutes() {
             <Route index element={<Navigate to="bom" replace />} />
             <Route path="bom" element={<Workspace />} />
             <Route path="history" element={<Soon page="history" />} />
-            <Route path="compatibility" element={<Soon page="compatibility" />} />
+            <Route path="compatibility" element={<Compatibility />} />
             <Route path="sub-assemblies" element={<SubAssemblies />} />
-            <Route path="export" element={<Soon page="export" />} />
+            <Route path="export" element={<ExportPage />} />
             <Route path="library/*" element={<Library />} />
             <Route path="rules" element={<Rules />} />
             <Route path="settings" element={<Settings />} />

@@ -316,4 +316,22 @@
 .sa-acts{display:flex;gap:8px;margin-top:auto;flex-wrap:wrap}
 .sa-form{width:100%;max-width:560px}
 .sa-rail{border:1px solid var(--line);border-radius:8px;padding:6px 10px;display:flex;flex-direction:column;gap:4px}
-.sa-part,.sa-all{flex-direction:row!important;align-items:center;gap:8px!important;font-weight:500!important}
+.sa-part,.sa-all{flex-direction:row!important;align-items:center;justify-content:flex-start!important;gap:8px!important;font-weight:500!important;font-size:.88rem!important}
+.sa-form input[type=checkbox],.ex-opts input[type=checkbox]{width:auto;flex:none;margin:0;padding:0}
+.sa-part b{min-width:2.4em}
+
+/* Compatibility report and Export */
+.cp-group{width:100%;display:flex;flex-direction:column;gap:8px;margin-top:6px}
+.cp-group header{display:flex;align-items:center;gap:10px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.cp-group h2{margin:0;font:700 1.05rem var(--font-display)}
+.cp-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.cp-item{display:flex;flex-direction:column;gap:4px;padding:12px 14px;background:var(--surface);border:1px solid var(--line);border-left-width:4px;border-radius:8px}
+.cp-item.is-err{border-left-color:var(--err)}.cp-item.is-warn{border-left-color:var(--warn)}
+.cp-parts{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.cp-part{font:600 .8rem var(--font-body);padding:3px 10px;border:1px solid var(--line);border-radius:999px;text-decoration:none;color:var(--ink)}
+.cp-part:hover{border-color:var(--accent)}.cp-part small{opacity:.7;font-weight:500}
+.ex-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;width:100%;max-width:640px}
+.ex-card{display:flex;flex-direction:column;gap:10px;align-items:flex-start;padding:16px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.ex-opts{display:flex;gap:18px;border:0;padding:0;margin:0;flex-wrap:wrap}
+.ex-opts legend{font:700 .8rem var(--font-body);margin-bottom:6px;padding:0}
+.ex-opts label{display:flex;align-items:center;gap:8px;font-size:.88rem}

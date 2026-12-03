@@ -1,6 +1,6 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useOutletContext } from 'react-router';
+import { Link, useOutletContext, useSearchParams } from 'react-router';
 import type { BomItem, BomTotals, Component, Project } from '../index';
 import { AddPart } from './AddPart';
 import { BoardCanvas } from './BoardCanvas';
@@ -36,6 +36,16 @@ export function Workspace() {
   // Wires drawn straight between two parts, so parts can be chained into a circuit. Also kept in this browser.
   const [links, setLinks] = useStored<[string, string][]>(`fs.links.${id}`, []);
   const [layoutRun, setLayoutRun] = useState(0);
+  // The Compatibility report links here with ?part=<id>: open that part once the list has loaded.
+  const [query] = useSearchParams();
+  const opened = useRef('');
+  useEffect(() => {
+    const want = query.get('part');
+    if (want && opened.current !== want && bom?.items.some((i) => i.id === want)) {
+      opened.current = want;
+      setSelected(want);
+    }
+  }, [query, bom]);
 
   const load = useCallback(() => api.bom.list(id).then(setBom), [api, id]);
 

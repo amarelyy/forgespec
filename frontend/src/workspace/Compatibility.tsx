@@ -1,0 +1,82 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
+import type { CompatibilityReport, ReportEntry } from '../index';
+import { errorText, useSession } from './context';
+import { useProject, useProjects } from './projects';
+
+/** Every failed check, errors first and then warnings. A part in an alert opens on the board. */
+export function Compatibility() {
+  const project = useProject()!;
+  const { api } = useSession();
+  const { path } = useProjects();
+  const [report, setReport] = useState<CompatibilityReport | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api.rules.report(project.id).then(setReport, (e) => setError(errorText(e)));
+  }, [api, project.id]);
+
+  const recheck = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      setReport((await api.rules.evaluate(project.id)).report);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const group = (title: string, kind: 'err' | 'warn', entries: ReportEntry[]) => (
+    <section className="cp-group" aria-label={title}>
+      <header>
+        <h2>{title}</h2>
+        <span className={`pill ${entries.length ? `p-${kind}` : 'p-ok'}`}>{entries.length}</span>
+      </header>
+      {entries.length === 0 && <p className="ws-muted">None.</p>}
+      <ul className="cp-list">
+        {entries.map((e, i) => (
+          <li key={`${e.rule_id}-${i}`} className={`cp-item is-${kind}`}>
+            <strong>{e.rule_name}</strong>
+            <span>{e.message}</span>
+            <span className="cp-parts">
+              {e.items.map((it) => (
+                <Link key={it.id} className="cp-part" to={`${path(project)}/bom?part=${encodeURIComponent(it.id)}`}>
+                  {it.designator || it.mpn}
+                  {it.designator && <small> {it.mpn}</small>}
+                </Link>
+              ))}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+
+  return (
+    <section className="ws-page">
+      <div className="ws-pagehead">
+        <h1>Compatibility Report</h1>
+        {project.role !== 'viewer' && (
+          <button type="button" className="btn ws-sm" onClick={recheck} disabled={busy}>
+            {busy ? 'Checking...' : 'Check again'}
+          </button>
+        )}
+      </div>
+      {error && <p className="ws-error" role="alert">{error}</p>}
+      {!report && !error && <p className="ws-muted">Loading report...</p>}
+      {report && (
+        <>
+          <p className="ws-muted">
+            {report.summary.errors} {report.summary.errors === 1 ? 'error' : 'errors'}, {report.summary.warnings} {report.summary.warnings === 1 ? 'warning' : 'warnings'}, {report.summary.passed} passed
+            {report.summary.skipped ? `, ${report.summary.skipped} skipped` : ''}. Pick a part to open it on the board.
+          </p>
+          {group('Errors', 'err', report.errors)}
+          {group('Warnings', 'warn', report.warnings)}
+        </>
+      )}
+    </section>
+  );
+}
