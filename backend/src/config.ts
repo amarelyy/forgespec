@@ -17,6 +17,8 @@ export interface Config {
   admin?: { email: string; password: string; name: string };
   /** Where the web app lives; Google sign-in sends the browser back here. */
   appUrl: string;
+  /** Real email; off (mail is only logged) unless SMTP_HOST is set. */
+  smtp?: { host: string; port: number; secure: boolean; user?: string; pass?: string; from: string };
   /** "Continue with Google"; off unless the client id, secret and redirect URI are all set. */
   google?: { clientId: string; clientSecret: string; redirectUri: string };
 }
@@ -41,6 +43,16 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     },
     admin: env.ADMIN_EMAIL && env.ADMIN_PASSWORD ? { email: env.ADMIN_EMAIL, password: env.ADMIN_PASSWORD, name: env.ADMIN_NAME ?? 'Admin' } : undefined,
     appUrl: (env.APP_URL ?? (env.CORS_ORIGIN ?? 'http://localhost:5173').split(',')[0]!).trim().replace(/\/+$/, ''),
+    smtp: env.SMTP_HOST
+      ? {
+          host: env.SMTP_HOST,
+          port: Number(env.SMTP_PORT ?? 587),
+          secure: env.SMTP_SECURE === 'true' || env.SMTP_PORT === '465',
+          user: env.SMTP_USER || undefined,
+          pass: env.SMTP_PASS || undefined,
+          from: env.SMTP_FROM ?? (env.SMTP_USER ? `ForgeSpec <${env.SMTP_USER}>` : 'ForgeSpec <no-reply@localhost>'),
+        }
+      : undefined,
     google:
       env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REDIRECT_URI
         ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET, redirectUri: env.GOOGLE_REDIRECT_URI }
