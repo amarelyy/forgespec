@@ -1,3 +1,4 @@
+import userEvent from '@testing-library/user-event';
 import { render, screen, waitFor } from '@testing-library/react';
 import { Route, Routes, useLocation } from 'react-router';
 import { MemoryRouter } from 'react-router';
@@ -40,6 +41,26 @@ describe('project board route', () => {
     await open('/projects/projek-besar/bom');
     expect(await screen.findByRole('button', { name: /Add part/ }, { timeout: 4000 })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to projects' })).toBeInTheDocument();
+  });
+
+  it('offers Canvas and List, with a bar between them that snaps to one side', async () => {
+    localStorage.removeItem('fs.listshare');
+    await open('/projects/projek-besar/bom');
+    await screen.findByRole('button', { name: /Add part/ }, { timeout: 4000 });
+    expect(screen.queryByRole('button', { name: 'Split' })).not.toBeInTheDocument();
+    const bar = screen.getByRole('separator', { name: /Resize the parts list/ });
+    expect(bar).toHaveAttribute('aria-valuenow', '0');
+    await userEvent.click(screen.getByRole('button', { name: 'List' }));
+    expect(bar).toHaveAttribute('aria-valuenow', '100');
+    expect(screen.queryByRole('button', { name: 'Auto-layout' })).not.toBeInTheDocument();
+    bar.focus();
+    await userEvent.keyboard('{ArrowLeft}{ArrowLeft}');
+    expect(Number(bar.getAttribute('aria-valuenow'))).toBeGreaterThan(0);
+    expect(Number(bar.getAttribute('aria-valuenow'))).toBeLessThan(100);
+    await userEvent.keyboard('{Home}');
+    expect(bar).toHaveAttribute('aria-valuenow', '0');
+    expect(screen.getByRole('button', { name: 'Canvas' })).toHaveAttribute('aria-pressed', 'true');
+    localStorage.removeItem('fs.listshare');
   });
 
   it('sends an old id link to the name address', async () => {

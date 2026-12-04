@@ -33,9 +33,11 @@ const open = async (at: string) => {
 describe('compatibility report', () => {
   it('lists errors and warnings, and links each part to the board', async () => {
     await open('/projects/robot/compatibility');
-    expect(await screen.findByRole('heading', { name: 'Errors' }, { timeout: 4000 })).toBeInTheDocument();
-    expect(screen.getByText('Voltage range')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Rules and checks' }, { timeout: 4000 })).toBeInTheDocument();
+    expect(await screen.findByText('Voltage range')).toBeInTheDocument();
     expect(screen.getByText('Fit')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /1 Errors/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /1 Warnings/ })).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: /U2/ })[0]).toHaveAttribute('href', '/projects/robot/bom?part=i1');
   });
 });

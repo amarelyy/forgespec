@@ -43,6 +43,21 @@ describe('project rules page', () => {
     expect(card.getByRole('link', { name: 'U1' })).toHaveAttribute('href', '/projects/robot/bom?part=i1');
   });
 
+  it('filters to failing rules with the tiles on top', async () => {
+    const { default: WorkspaceRoutes } = await import('./WorkspaceRoutes');
+    render(
+      <MemoryRouter initialEntries={['/projects/robot/rules']}>
+        <WorkspaceRoutes />
+      </MemoryRouter>,
+    );
+    await screen.findByText('Supply voltage', {}, { timeout: 4000 });
+    await userEvent.click(screen.getByRole('button', { name: /1 Errors/ }));
+    expect(screen.queryByText('Supply voltage')).not.toBeInTheDocument();
+    expect(screen.getByText('Wing loading')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /1 Errors/ }));
+    expect(screen.getByText('Supply voltage')).toBeInTheDocument();
+  });
+
   it('adds a rule in a new group', async () => {
     const { default: WorkspaceRoutes } = await import('./WorkspaceRoutes');
     render(

@@ -15,9 +15,10 @@ import {
   useNodesState,
   useReactFlow,
 } from '@xyflow/react';
-import type { Connection, Edge, EdgeProps, Node, NodeProps } from '@xyflow/react';
+import type { Connection, Edge, EdgeProps, FinalConnectionState, Node, NodeProps } from '@xyflow/react';
 import type { BomItem } from '../index';
 import { CARD_W, cardSpecs, Lane, MIN_RAIL, Point, RAIL_H, railLabel } from './layout';
+import { isJoint, JOINT } from './wiring';
 
 type RailNode = Node<{ rail: string; width: number; x: number; picked?: boolean; onResize: (rail: string, x: number, width: number) => void }, 'rail'>;
 /** How far a wire has been pushed from where it would run by itself. */
@@ -27,6 +28,8 @@ export interface Shift {
 }
 type Shiftable = { shift?: Shift; onShift?: (dx: number, dy: number) => void };
 type PartNode = Node<{ item: BomItem }, 'part'>;
+/** A dot where wires meet. Drag it to move; drag from its middle to run another wire from it. */
+type JointNode = Node<{ picked: boolean; canEdit: boolean; onRemove: () => void }, 'joint'>;
 /** A part's wire down from a rail. The main rail's wire is fixed; a wire to an extra rail can be selected and removed. */
 type WireEdge = Edge<{ left: number; right: number; tone: string; extra?: boolean; selected?: boolean; canEdit?: boolean; onRemove?: () => void; net?: boolean; dim?: boolean } & Shiftable, 'wire'>;
 /** A wire drawn straight between two parts (not via a rail), so parts can be chained into a circuit. */
@@ -102,6 +105,26 @@ function Part({ data, selected }: NodeProps<PartNode>) {
   );
 }
 
+function Joint({ data }: NodeProps<JointNode>) {
+  return (
+    <div className={`ws-joint${data.picked ? ' is-picked' : ''}`} style={{ width: JOINT, height: JOINT }} title="Joint: drag the ring to move it, drag from the middle to run another wire from here">
+      <Handle id="t" type="target" position={Position.Top} className="ws-jport" />
+      <Handle id="ts" type="source" position={Position.Top} className="ws-jport" />
+      <Handle id="l" type="source" position={Position.Left} className="ws-jport" />
+      <Handle id="r" type="source" position={Position.Right} className="ws-jport" />
+      <Handle id="b" type="source" position={Position.Bottom} className="ws-jport" />
+      {data.picked && data.canEdit && (
+        <button type="button" className="ws-unlink ws-joint-x nodrag nopan" aria-label="Remove this joint" title="Remove this joint" onClick={data.onRemove}>
+          &times;
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** An invisible, wide copy of a wire under the pointer: lets a wire end be dropped onto it. */
+const Hit = ({ id, path }: { id: string; path: string }) => <path className="ws-hit" data-wire={id} d={path} />;
+
 /** A grip on a selected wire: drag it to push the wire sideways or up and down, wherever it should run. */
 function ShiftGrip({ x, y, shift, axis = 'both', onShift }: { x: number; y: number; shift: Shift | undefined; axis?: 'both' | 'x' | 'y'; onShift: (dx: number, dy: number) => void }) {
   const flow = useReactFlow();
@@ -157,14 +180,16 @@ function RemoveButton({ x, y, onClick }: { x: number; y: number; onClick: () => 
 }
 
 /** Orthogonal tap: down from the rail directly above the part, like a bus on a schematic. */
-function Wire({ sourceY, targetX, targetY, data }: EdgeProps<WireEdge>) {
+function Wire({ id, sourceY, targetX, targetY, data }: EdgeProps<WireEdge>) {
   const d = data!;
   const tap = Math.min(Math.max(targetX + (d.shift?.dx ?? 0), d.left + 14), d.right - 14);
   const mid = (sourceY + targetY) / 2 + (d.shift?.dy ?? 0);
   const tone = d.extra || d.selected ? 'extra' : d.tone;
+  const path = `M ${tap},${sourceY} V ${mid} H ${targetX} V ${targetY}`;
   return (
     <>
-      <BaseEdge className={`ws-wire is-${d.tone}${d.extra ? ' is-extra' : ''}${d.selected ? ' is-picked' : ''}${netClass(d)}`} path={`M ${tap},${sourceY} V ${mid} H ${targetX} V ${targetY}`} interactionWidth={22} />
+      <Hit id={id} path={path} />
+      <BaseEdge className={`ws-wire is-${d.tone}${d.extra ? ' is-extra' : ''}${d.selected ? ' is-picked' : ''}${netClass(d)}`} path={path} interactionWidth={22} />
       {/* Dots where the wire leaves the rail and where it lands on the part, like the junctions on a schematic. */}
       <circle className={`ws-junction is-${tone}${netClass(d)}`} cx={tap} cy={sourceY} r={4.5} />
       <circle className={`ws-junction is-${tone}${netClass(d)}`} cx={targetX} cy={targetY} r={3.5} />
@@ -174,7 +199,7 @@ function Wire({ sourceY, targetX, targetY, data }: EdgeProps<WireEdge>) {
   );
 }
 
-function LinkWire({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data }: EdgeProps<LinkEdge>) {
+function LinkWire({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data }: EdgeProps<LinkEdge>) {
   // Square corners, like a schematic: the wire only ever runs along or across.
   const base = { sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, borderRadius: 0, offset: 24 };
   const [, bx, by] = getSmoothStepPath(base);
@@ -185,6 +210,7 @@ function LinkWire({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPo
   const [path, labelX, labelY] = getSmoothStepPath({ ...base, centerX: cx, centerY: cy });
   return (
     <>
+      <Hit id={id} path={path} />
       <BaseEdge className={`ws-linkwire${data!.selected ? ' is-sel' : ''}${netClass(data!)}`} path={path} interactionWidth={22} />
       <circle className={`ws-junction is-extra${netClass(data!)}`} cx={sourceX} cy={sourceY} r={3.5} />
       <circle className={`ws-junction is-extra${netClass(data!)}`} cx={targetX} cy={targetY} r={3.5} />
@@ -194,14 +220,16 @@ function LinkWire({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPo
   );
 }
 
-const nodeTypes = { rail: Rail, part: Part };
+const nodeTypes = { rail: Rail, part: Part, joint: Joint };
 const edgeTypes = { wire: Wire, link: LinkWire };
 
-/** Which sides of two parts a wire joins: across when they sit side by side, up and down when they are stacked. */
-function sides(a: Point, b: Point): [string, string] {
-  const dx = b.x - a.x;
-  if (dx >= CARD_W) return ['r', 'l'];
-  if (dx <= -CARD_W) return ['l', 'r'];
+const widthOf = (id: string) => (isJoint(id) ? JOINT : CARD_W);
+
+/** Which sides of two ends a wire joins: across when they sit side by side, up and down when they are stacked. */
+function sides(a: Point, aw: number, b: Point, bw: number): [string, string] {
+  const ca = a.x + aw / 2;
+  const cb = b.x + bw / 2;
+  if (Math.abs(cb - ca) >= (aw + bw) / 2) return cb > ca ? ['r', 'l'] : ['l', 'r'];
   return b.y >= a.y ? ['b', 't'] : ['ts', 'b'];
 }
 
@@ -209,8 +237,16 @@ interface Props {
   lanes: Lane[];
   selected: string | null;
   canEdit: boolean;
-  /** Wires drawn straight between two parts: pairs of BOM item ids. */
+  /** Wires drawn straight between two parts or joints: pairs of BOM item ids and joint ids. */
   links: [string, string][];
+  /** Joints: dots where wires meet, by id. */
+  joints: Record<string, Point>;
+  /** A wire end was dropped on the middle of the wire a-b: cut it there and join. */
+  onTap: (from: string, a: string, b: string, at: Point) => void;
+  /** A wire end was dropped on empty board: leave a joint there for other wires to meet. */
+  onDrop: (from: string, at: Point) => void;
+  onJointMove: (joint: string, position: Point) => void;
+  onJointRemove: (joint: string) => void;
   /** A part was wired to a rail (in addition to its own). */
   onWire: (itemId: string, rail: string) => void;
   onUnwire: (itemId: string, rail: string) => void;
@@ -226,15 +262,15 @@ interface Props {
   onShift: (wireId: string, dx: number, dy: number) => void;
 }
 
-export function BoardCanvas({ lanes, selected, canEdit, links, onSelect, onWire, onUnwire, onLink, onUnlink, onMove, onRailMove, onRailResize, shifts, onShift }: Props) {
+export function BoardCanvas({ lanes, selected, canEdit, links, joints, onTap, onDrop, onJointMove, onJointRemove, onSelect, onWire, onUnwire, onLink, onUnlink, onMove, onRailMove, onRailResize, shifts, onShift }: Props) {
   const [selWire, setSelWire] = useState<string | null>(null);
   // Callbacks live in a ref so the nodes are not rebuilt every time the page re-renders.
-  const cb = useRef({ onRailResize });
-  cb.current = { onRailResize };
+  const cb = useRef({ onRailResize, onJointRemove });
+  cb.current = { onRailResize, onJointRemove };
 
-  const computed = useMemo<(RailNode | PartNode)[]>(
-    () =>
-      lanes.flatMap((lane) => [
+  const computed = useMemo<(RailNode | PartNode | JointNode)[]>(
+    () => [
+      ...lanes.flatMap((lane) => [
         {
           id: railId(lane.rail),
           type: 'rail' as const,
@@ -246,12 +282,21 @@ export function BoardCanvas({ lanes, selected, canEdit, links, onSelect, onWire,
         },
         ...lane.parts.map(({ item, position }) => ({ id: item.id, type: 'part' as const, position, data: { item }, selected: item.id === selected, deletable: false })),
       ]),
-    [lanes, selected, selWire],
+      ...Object.entries(joints).map(([id, position]) => ({
+        id,
+        type: 'joint' as const,
+        position,
+        data: { picked: selWire === id, canEdit, onRemove: () => (setSelWire(null), cb.current.onJointRemove(id)) },
+        selectable: false,
+        deletable: false,
+      })),
+    ],
+    [lanes, joints, selected, selWire, canEdit],
   );
   const [nodes, setNodes, onNodesChange] = useNodesState(computed);
   // Keep React Flow's measurements while taking new data and positions.
   useEffect(() => {
-    setNodes((old) => computed.map((n) => ({ ...old.find((o) => o.id === n.id), ...n }) as RailNode | PartNode));
+    setNodes((old) => computed.map((n) => ({ ...old.find((o) => o.id === n.id), ...n }) as RailNode | PartNode | JointNode));
   }, [computed, setNodes]);
 
   // Dragging a rail carries the parts hanging from it: remember where they started, move them by the same amount.
@@ -291,7 +336,7 @@ export function BoardCanvas({ lanes, selected, canEdit, links, onSelect, onWire,
     const pa = at(a);
     const pb = at(b);
     if (!pa || !pb) return [];
-    const [from, to] = sides(pa, pb);
+    const [from, to] = sides(pa, widthOf(a), pb, widthOf(b));
     const id = `link:${a}:${b}`;
     return [{ id, type: 'link' as const, source: a, target: b, sourceHandle: from, targetHandle: to, data: { selected: id === selWire, canEdit, shift: shifts[id], onShift: (dx, dy) => onShift(id, dx, dy), onRemove: () => (setSelWire(null), onUnlink(a, b)) } }];
   });
@@ -299,7 +344,7 @@ export function BoardCanvas({ lanes, selected, canEdit, links, onSelect, onWire,
 
   // Light up everything electrically joined to the selected part or wire: walk from it along rails and wires.
   const edges = ((): (WireEdge | LinkEdge)[] => {
-    const start = selected ? [selected] : selWire?.startsWith('rail:') ? [selWire] : wires.filter((e) => e.id === selWire).flatMap((e) => [e.source, e.target]);
+    const start = selected ? [selected] : selWire && (selWire.startsWith('rail:') || isJoint(selWire)) ? [selWire] : wires.filter((e) => e.id === selWire).flatMap((e) => [e.source, e.target]);
     if (!start.length) return wires;
     const seen = new Set(start);
     for (let grew = true; grew; ) {
@@ -322,8 +367,25 @@ export function BoardCanvas({ lanes, selected, canEdit, links, onSelect, onWire,
     const rail = [source, target].find((id) => id.startsWith('rail:'));
     const other = rail === source ? target : source;
     if (rail) {
-      if (!other.startsWith('rail:')) onWire(other, rail.slice(5));
+      if (!other.startsWith('rail:') && !isJoint(other)) onWire(other, rail.slice(5));
     } else onLink(source, target);
+  };
+
+  // A wire end let go away from any port: onto another wire it joins that wire, on empty board it leaves a joint.
+  const connectEnd = (event: MouseEvent | TouchEvent, state: FinalConnectionState) => {
+    if (!canEdit || state.isValid || !state.fromNode || !state.from || !state.to) return;
+    const from = state.fromNode.id;
+    if (from.startsWith('rail:')) return;
+    const at = state.to;
+    if (Math.hypot(at.x - state.from.x, at.y - state.from.y) < 24) return; // a click on a port, not a drag
+    const p = 'changedTouches' in event ? event.changedTouches[0] : event;
+    const hit = p && typeof document.elementsFromPoint === 'function' ? document.elementsFromPoint(p.clientX, p.clientY).map((el) => el.getAttribute('data-wire')).find(Boolean) : null;
+    const wire = hit ? wires.find((w) => w.id === hit) : undefined;
+    if (!wire) return onDrop(from, at);
+    if (wire.type === 'wire') {
+      // A rail's wire: joining it puts the part on that rail too.
+      if (!isJoint(from) && from !== wire.target) onWire(from, wire.source.slice(5));
+    } else onTap(from, wire.source, wire.target, at);
   };
 
   return (
@@ -333,7 +395,7 @@ export function BoardCanvas({ lanes, selected, canEdit, links, onSelect, onWire,
       nodeTypes={nodeTypes}
       edgeTypes={edgeTypes}
       onNodesChange={onNodesChange}
-      onNodeClick={(_, n) => (n.type === 'rail' ? (onSelect(null), setSelWire(n.id)) : (setSelWire(null), onSelect(n.id)))}
+      onNodeClick={(_, n) => (n.type === 'part' ? (setSelWire(null), onSelect(n.id)) : (onSelect(null), setSelWire(n.id)))}
       onEdgeClick={(_, e) => (onSelect(null), setSelWire(e.id))}
       onPaneClick={() => (setSelWire(null), onSelect(null))}
       onNodeDragStart={(_, n) => {
@@ -358,8 +420,10 @@ export function BoardCanvas({ lanes, selected, canEdit, links, onSelect, onWire,
           onRailMove(c.rail, n.position, kidsAt({ x: n.position.x - c.origin.x, y: n.position.y - c.origin.y }));
           carry.current = null;
         } else if (n.type === 'part') onMove(n.id, n.position);
+        else if (n.type === 'joint') onJointMove(n.id, n.position);
       }}
       onConnect={connect}
+      onConnectEnd={connectEnd}
       nodesConnectable={canEdit}
       connectionMode={ConnectionMode.Loose}
       connectionLineType={ConnectionLineType.Straight}

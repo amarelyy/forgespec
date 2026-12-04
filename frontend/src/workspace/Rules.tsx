@@ -2,6 +2,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import type { CompatibilityReport, Project, ReportEntry, Rule, RuleBuilderMeta, RuleInput, RuleKind, Severity } from '../index';
 import { errorText, useSession } from './context';
+import { WsIcon } from './icons';
 import { Modal } from './Modal';
 import { useProject, useProjects } from './projects';
 
@@ -13,6 +14,8 @@ const KNOWN: { id: string; title: string; about: string }[] = [
   { id: 'physical', title: 'Physical fit', about: 'Will the parts fit on the board and inside the enclosure?' },
   { id: 'custom', title: 'Custom rules', about: 'Rules written for one project.' },
 ];
+/** Checks in the report whose rule is no longer listed (deleted since the last check). */
+const OTHER = { id: '__other', title: 'Other checks', about: 'Found by the last check; their rule is no longer listed.' };
 
 const KIND: Record<RuleKind, string> = {
   single: 'Checks one part',
@@ -23,39 +26,72 @@ const KIND: Record<RuleKind, string> = {
 const groupId = (category: string) => (category || 'custom').trim().toLowerCase();
 const titleOf = (category: string) => KNOWN.find((g) => g.id === groupId(category))?.title ?? (category.trim().charAt(0).toUpperCase() + category.trim().slice(1));
 
-/** What running the rule on the board's parts gave, from the compatibility report. */
-function Result({ entries, path }: { entries: ReportEntry[]; path: string }) {
+/** Where a rule stands on this board. */
+type Status = 'error' | 'warning' | 'pass' | 'na' | 'unchecked' | 'off';
+const STATUS: Record<Status, { label: string; tone: string; glyph: string; rank: number }> = {
+  error: { label: 'Failing', tone: 'p-err', glyph: '✕', rank: 0 },
+  warning: { label: 'Warning', tone: 'p-warn', glyph: '!', rank: 1 },
+  pass: { label: 'Passing', tone: 'p-ok', glyph: '✓', rank: 2 },
+  na: { label: 'Not applicable', tone: 'p-muted', glyph: '–', rank: 3 },
+  unchecked: { label: 'Not checked yet', tone: 'p-muted', glyph: '?', rank: 4 },
+  off: { label: 'Off', tone: 'p-muted', glyph: '', rank: 5 },
+};
+
+function statusOf(rule: Rule, entries: ReportEntry[]): Status {
+  if (rule.active === false) return 'off';
   const failed = entries.filter((e) => e.status === 'failed');
-  if (failed.length) {
-    return (
-      <div className="rl-result is-fail">
-        {failed.map((e, i) => (
-          <p key={i}>
-            <span className={e.severity === 'error' ? 'pill p-err' : 'pill p-warn'}>Failing</span> {e.message}{' '}
-            {e.items.map((it) => (
-              <Link key={it.id} className="cp-part" to={`${path}/bom?part=${encodeURIComponent(it.id)}`}>
-                {it.designator || it.mpn}
-              </Link>
-            ))}
-          </p>
-        ))}
-      </div>
-    );
-  }
-  if (entries.some((e) => e.status === 'passed')) return <div className="rl-result"><span className="pill p-ok">Passing on this board</span></div>;
-  if (entries.length) return <div className="rl-result"><span className="ws-muted">Not applicable: the parts on this board lack the data it needs.</span></div>;
-  return <div className="rl-result"><span className="ws-muted">Not checked yet.</span></div>;
+  if (failed.length) return failed.some((e) => e.severity === 'error') ? 'error' : 'warning';
+  if (entries.some((e) => e.status === 'passed')) return 'pass';
+  return entries.length ? 'na' : 'unchecked';
+}
+
+/** The filters along the top: what a tile counts, and which rules it keeps. */
+type Filter = 'all' | 'error' | 'warning' | 'pass' | 'idle' | 'off' | 'builtin' | 'mine' | 'unused';
+const keeps = (f: Filter, s: Status, r: Rule, userId: string) =>
+  f === 'all' ||
+  (f === 'idle' ? s === 'na' || s === 'unchecked' : f === 'builtin' ? r.builtin : f === 'mine' ? !r.builtin && r.created_by === userId : f === 'unused' ? !(r.project_ids ?? []).length : s === f);
+
+/** "just now", "5 min ago", "3 h ago", or the date. */
+function ago(iso: string | null | undefined): string {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (Number.isNaN(t)) return '';
+  const min = Math.round((Date.now() - t) / 60000);
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min ago`;
+  if (min < 24 * 60) return `${Math.round(min / 60)} h ago`;
+  return new Date(t).toLocaleDateString();
+}
+
+/** What failed on the board, with each part a link that opens it there. */
+function Failures({ entries, path }: { entries: ReportEntry[]; path: string }) {
+  const failed = entries.filter((e) => e.status === 'failed');
+  if (!failed.length) return null;
+  return (
+    <ul className="rl-fails">
+      {failed.map((e, i) => (
+        <li key={i} className={e.severity === 'error' ? 'is-err' : 'is-warn'}>
+          <span>{e.message}</span>
+          {e.items.length > 0 && (
+            <span className="cp-parts">
+              {e.items.map((it) => (
+                <Link key={it.id} className="cp-part" to={`${path}/bom?part=${encodeURIComponent(it.id)}`} title={`Open ${it.mpn} on the board`}>
+                  {it.designator || it.mpn}
+                </Link>
+              ))}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 /** The library view: tick the projects that should use this rule. */
 function UsedIn({ rule, projects, onToggle }: { rule: Rule; projects: Project[]; onToggle: (projectId: string, on: boolean) => void }) {
   const used = new Set(rule.project_ids ?? []);
-  if (!projects.length) return null;
   return (
-    <details className="rl-used">
-      <summary>
-        Used in {used.size} of {projects.length} {projects.length === 1 ? 'project' : 'projects'}
-      </summary>
+    <fieldset className="rl-used">
+      <legend>Use this rule in</legend>
       <ul>
         {projects.map((p) => (
           <li key={p.id}>
@@ -65,13 +101,14 @@ function UsedIn({ rule, projects, onToggle }: { rule: Rule; projects: Project[];
           </li>
         ))}
       </ul>
-    </details>
+    </fieldset>
   );
 }
 
-interface CardProps {
+interface RowProps {
   rule: Rule;
-  entries?: ReportEntry[];
+  status: Status | null;
+  entries: ReportEntry[];
   path: string;
   onDelete?: () => void;
   /** In a project: switch the rule on or off for it. */
@@ -81,43 +118,98 @@ interface CardProps {
   onToggle?: (projectId: string, on: boolean) => void;
 }
 
-function RuleCard({ rule, entries, path, onDelete, onActive, projects, onToggle }: CardProps) {
+/** One rule on one line: where it stands, its name, and its switch. Failures show underneath; the rest opens on click. */
+function RuleRow({ rule, status, entries, path, onDelete, onActive, projects, onToggle }: RowProps) {
+  const [open, setOpen] = useState(false);
   const [sure, setSure] = useState(false);
-  const off = rule.active === false;
+  const s = status ? STATUS[status] : null;
+  const inProject = rule.active !== undefined;
+  const used = (rule.project_ids ?? []).length;
+  const body = `rl-more-${rule.id}`;
   return (
-    <li className={`rl-card${off ? ' is-off' : ''}`}>
-      <div className="rl-head">
-        <strong>{rule.name}</strong>
-        <span className={rule.severity === 'error' ? 'pill p-err' : 'pill p-warn'}>{rule.severity === 'error' ? 'Error' : 'Warning'}</span>
-      </div>
-      {rule.description && <p>{rule.description}</p>}
-      <div className="rl-meta">
-        <span className="ws-role">{KIND[rule.kind]}</span>
-        <code title="The formula the check runs">{rule.formula}</code>
-      </div>
-      {rule.active !== undefined && (
-        <label className="rl-on">
-          <input type="checkbox" checked={!off} disabled={!onActive} onChange={(e) => onActive?.(e.target.checked)} /> Used in this project
-        </label>
-      )}
-      {entries && !off && <Result entries={entries} path={path} />}
-      {projects && onToggle && <UsedIn rule={rule} projects={projects} onToggle={onToggle} />}
-      {onDelete && (
-        <div className="rl-acts">
-          {sure ? (
-            <>
-              <span className="ws-muted">Delete this rule?</span>
-              <button type="button" className="btn ws-sm" onClick={() => setSure(false)}>
-                No
-              </button>
-              <button type="button" className="btn ws-sm ws-btn-danger" onClick={onDelete}>
-                Yes, delete
-              </button>
-            </>
-          ) : (
-            <button type="button" className="btn ws-sm" aria-label={`Delete ${rule.name}`} onClick={() => setSure(true)}>
-              Delete
+    <li className={`rl-row${status ? ` is-${status}` : ''}${open ? ' is-open' : ''}`}>
+      <div className="rl-rowhead">
+        {s && (
+          <span className={`rl-status ${s.tone}`} title={s.label} aria-hidden="true">
+            {s.glyph}
+          </span>
+        )}
+        <button type="button" className="rl-name" aria-expanded={open} aria-controls={body} onClick={() => setOpen(!open)}>
+          <strong>{rule.name}</strong>
+          {rule.description && <span className="rl-desc">{rule.description}</span>}
+        </button>
+        <span className="rl-badges">
+          {s && status !== 'off' && status !== 'pass' && <span className={`pill ${s.tone}`}>{s.label}</span>}
+          <span className={`rl-sev is-${rule.severity}`} title={rule.severity === 'error' ? 'A failure is an error' : 'A failure is a warning'}>
+            {rule.severity === 'error' ? 'Error' : 'Warning'}
+          </span>
+          {projects && onToggle && (
+            <button type="button" className="rl-usedbtn" aria-expanded={open} aria-controls={body} onClick={() => setOpen(!open)}>
+              Used in {used} of {projects.length} {projects.length === 1 ? 'project' : 'projects'}
             </button>
+          )}
+        </span>
+        {inProject && (
+          <label className="rl-switch" title={onActive ? (rule.active ? 'On in this project: click to switch off' : 'Off in this project: click to switch on') : 'Only editors can switch rules'}>
+            <input type="checkbox" role="switch" checked={rule.active !== false} disabled={!onActive} onChange={(e) => onActive?.(e.target.checked)} aria-label={`Use ${rule.name} in this project`} />
+            <span aria-hidden="true" />
+          </label>
+        )}
+        <button type="button" className="rl-chev" aria-label={open ? 'Hide details' : 'Show details'} aria-expanded={open} aria-controls={body} onClick={() => setOpen(!open)}>
+          <span aria-hidden="true" />
+        </button>
+      </div>
+      {status !== 'off' && <Failures entries={entries} path={path} />}
+      {open && (
+        <div className="rl-more" id={body}>
+          <dl>
+            <div>
+              <dt>Checks</dt>
+              <dd>{KIND[rule.kind]}</dd>
+            </div>
+            {rule.applies_a && (
+              <div>
+                <dt>{rule.kind === 'single' ? 'Applies to parts where' : 'Part a where'}</dt>
+                <dd><code>{rule.applies_a}</code></dd>
+              </div>
+            )}
+            {rule.kind !== 'single' && rule.applies_b && (
+              <div>
+                <dt>Part b where</dt>
+                <dd><code>{rule.applies_b}</code></dd>
+              </div>
+            )}
+            {rule.formula && (
+              <div>
+                <dt>Must be true</dt>
+                <dd><code>{rule.formula}</code></dd>
+              </div>
+            )}
+            <div>
+              <dt>Source</dt>
+              <dd>{rule.builtin ? 'Built in' : 'Your rule'}</dd>
+            </div>
+          </dl>
+          {status === 'na' && <p className="ws-muted">The parts on this board lack the data this rule needs.</p>}
+          {projects && onToggle && projects.length > 0 && <UsedIn rule={rule} projects={projects} onToggle={onToggle} />}
+          {onDelete && (
+            <div className="rl-acts">
+              {sure ? (
+                <>
+                  <span className="ws-muted">Delete this rule from every project?</span>
+                  <button type="button" className="btn ws-sm" onClick={() => setSure(false)}>
+                    No
+                  </button>
+                  <button type="button" className="btn ws-sm ws-btn-danger" onClick={onDelete}>
+                    Yes, delete
+                  </button>
+                </>
+              ) : (
+                <button type="button" className="btn ws-sm" aria-label={`Delete ${rule.name}`} onClick={() => setSure(true)}>
+                  Delete rule
+                </button>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -279,20 +371,20 @@ function AddRule({ groups, note, onClose, onCreate }: { groups: string[]; note: 
 }
 
 /**
- * Rule Engine: every rule that checks the BOM, grouped by what it is about. Inside a project each rule also shows what
- * it found on this board's actual parts, and editors can add their own rules under any group, new names included.
+ * Rules and checks, one page. In a project every rule shows what it found on this board's actual parts and can be
+ * switched on or off there; the tiles on top count the results and filter by them. Outside a project it is the rule
+ * library: every rule you can use, and the projects each one is ticked into.
  */
-export function Rules({ embedded = false, report: given, onChanged }: { embedded?: boolean; report?: CompatibilityReport | null; onChanged?: () => void } = {}) {
+export function Rules() {
   const { api, user } = useSession();
   const project = useProject();
   const { path, projects } = useProjects();
   const [rules, setRules] = useState<Rule[] | null>(null);
-  const [own, setReport] = useState<CompatibilityReport | null>(null);
-  // Inside the Compatibility Report the page's own report is used, so both always agree.
-  const report = embedded ? given ?? null : own;
+  const [report, setReport] = useState<CompatibilityReport | null>(null);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [only, setOnly] = useState<string>('all');
+  const [filter, setFilter] = useState<Filter>('all');
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const canEdit = project ? project.role !== 'viewer' : true; // anyone can add to their own library
@@ -301,21 +393,23 @@ export function Rules({ embedded = false, report: given, onChanged }: { embedded
     setError('');
     try {
       if (project) {
-        const [r, rep] = await Promise.all([api.rules.forProject(project.id), embedded ? null : api.rules.report(project.id).catch(() => null)]);
+        const [r, rep] = await Promise.all([api.rules.forProject(project.id), api.rules.report(project.id).catch(() => null)]);
         setRules([...r.prebuilt, ...r.custom]);
-        if (!embedded) setReport(rep);
+        setReport(rep);
       } else setRules(await api.rules.library());
     } catch (e) {
       setError(errorText(e));
     }
-  }, [api, project, embedded]);
+  }, [api, project]);
   useEffect(() => {
     setRules(null);
     setReport(null);
+    setFilter('all');
+    setOnly('all');
     void load();
   }, [load]);
 
-  const runChecks = async () => {
+  const recheck = async () => {
     if (!project) return;
     setBusy(true);
     setError('');
@@ -333,8 +427,7 @@ export function Rules({ embedded = false, report: given, onChanged }: { embedded
     setRules((rs) => rs?.map((r) => (r.id !== rule.id ? r : project ? { ...r, active: on } : { ...r, project_ids: on ? [...(r.project_ids ?? []), projectId] : (r.project_ids ?? []).filter((x) => x !== projectId) })) ?? null);
     try {
       const out = await api.rules.setActive(projectId, rule.id, on);
-      if (project && !embedded) setReport(out.report);
-      onChanged?.();
+      if (project && out?.report) setReport(out.report);
     } catch (e) {
       setError(errorText(e));
       void load();
@@ -344,13 +437,11 @@ export function Rules({ embedded = false, report: given, onChanged }: { embedded
     if (project) await api.rules.createCustom(project.id, input);
     else await api.rules.createLibrary(input);
     await load();
-    onChanged?.();
   };
   const remove = async (rule: Rule) => {
     try {
       await api.rules.removeLibrary(rule.id);
       await load();
-      onChanged?.();
     } catch (e) {
       setError(errorText(e));
     }
@@ -362,20 +453,53 @@ export function Rules({ embedded = false, report: given, onChanged }: { embedded
     return m;
   }, [report]);
 
+  // Every rule with where it stands, plus a stand-in for checks whose rule has gone.
+  const all = useMemo(() => {
+    const listed = (rules ?? []).map((r) => ({ rule: r, entries: byRule.get(r.id) ?? [] }));
+    const known = new Set(listed.map((x) => x.rule.id));
+    const orphans = project
+      ? [...byRule.entries()]
+          .filter(([id, es]) => !known.has(id) && es.some((e) => e.status === 'failed'))
+          .map(([id, es]) => ({ rule: { id, project_id: null, name: es[0]!.rule_name, description: '', category: OTHER.id, severity: es[0]!.severity, kind: 'single', applies_a: '', applies_b: '', formula: '', enabled: true, builtin: true, created_at: '', updated_at: '' } as Rule, entries: es }))
+      : [];
+    return [...listed, ...orphans].map((x) => ({ ...x, status: project ? statusOf(x.rule, x.entries) : null }));
+  }, [rules, byRule, project]);
+
+  const counts = useMemo(() => {
+    const c: Record<Filter, number> = { all: all.length, error: 0, warning: 0, pass: 0, idle: 0, off: 0, builtin: 0, mine: 0, unused: 0 };
+    for (const x of all) {
+      for (const f of ['error', 'warning', 'pass', 'idle', 'off', 'builtin', 'mine', 'unused'] as Filter[]) if (keeps(f, x.status ?? 'unchecked', x.rule, user.id)) c[f]++;
+    }
+    return c;
+  }, [all, user.id]);
+
+  const q = query.trim().toLowerCase();
+  const matching = all.filter((x) => (!q || `${x.rule.name} ${x.rule.description} ${x.rule.formula} ${x.rule.category}`.toLowerCase().includes(q)) && keeps(filter, x.status ?? 'unchecked', x.rule, user.id));
+
   const groups = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const shown = (rules ?? []).filter((r) => !q || `${r.name} ${r.description} ${r.formula} ${r.category}`.toLowerCase().includes(q));
     const ids = new Map<string, { id: string; title: string; about: string }>();
     for (const g of KNOWN) ids.set(g.id, g);
-    for (const r of rules ?? []) {
-      const id = groupId(r.category);
-      if (!ids.has(id)) ids.set(id, { id, title: titleOf(r.category), about: 'Rules written for this project.' });
+    for (const x of all) {
+      const id = groupId(x.rule.category);
+      if (!ids.has(id)) ids.set(id, id === OTHER.id ? OTHER : { id, title: titleOf(x.rule.category), about: 'Rules written by you and your team.' });
     }
-    const order = [...KNOWN.map((g) => g.id), ...[...ids.keys()].filter((k) => !KNOWN.some((g) => g.id === k)).sort()];
-    return order
-      .map((id) => ({ ...ids.get(id)!, rules: shown.filter((r) => groupId(r.category) === id) }))
-      .filter((g) => g.rules.length || (!q && g.id === 'custom' && !!project));
-  }, [rules, query, project]);
+    const extra = [...ids.keys()].filter((k) => !KNOWN.some((g) => g.id === k) && k !== OTHER.id).sort();
+    return [...KNOWN.map((g) => g.id), ...extra, OTHER.id]
+      .filter((id) => ids.has(id))
+      .map((id) => {
+        const mine = all.filter((x) => groupId(x.rule.category) === id);
+        return { ...ids.get(id)!, total: mine.length, failing: mine.filter((x) => x.status === 'error' || x.status === 'warning').length };
+      })
+      .filter((g) => g.total || (g.id === 'custom' && !!project));
+  }, [all, project]);
+
+  const shown = groups
+    .filter((g) => only === 'all' || g.id === only)
+    .map((g) => ({
+      ...g,
+      rows: matching.filter((x) => groupId(x.rule.category) === g.id).sort((a, b) => (a.status && b.status ? STATUS[a.status].rank - STATUS[b.status].rank : 0)),
+    }))
+    .filter((g) => g.rows.length || (!q && filter === 'all' && g.id === 'custom' && !!project));
 
   // Names offered when adding a rule: the groups that exist, with the ones the user made themselves first.
   const groupNames = useMemo(() => {
@@ -383,88 +507,123 @@ export function Rules({ embedded = false, report: given, onChanged }: { embedded
     return [...own, ...KNOWN.filter((g) => g.id !== 'custom').map((g) => g.title), 'Custom rules'].filter((v, i, a) => a.indexOf(v) === i).map((t) => (t === 'Custom rules' ? 'custom' : t));
   }, [rules]);
 
-  const total = rules?.length ?? 0;
-  const nav = [{ id: 'all', title: 'All' }, ...groups.map((g) => ({ id: g.id, title: g.title }))];
+  const tiles: { id: Filter; label: string; tone: string }[] = project
+    ? [
+        { id: 'all', label: 'All rules', tone: '' },
+        { id: 'error', label: 'Errors', tone: counts.error ? 'is-err' : '' },
+        { id: 'warning', label: 'Warnings', tone: counts.warning ? 'is-warn' : '' },
+        { id: 'pass', label: 'Passing', tone: counts.pass ? 'is-ok' : '' },
+        { id: 'idle', label: 'Not applicable', tone: '' },
+        { id: 'off', label: 'Switched off', tone: '' },
+      ]
+    : [
+        { id: 'all', label: 'All rules', tone: '' },
+        { id: 'builtin', label: 'Built in', tone: '' },
+        { id: 'mine', label: 'Made by you', tone: '' },
+        { id: 'unused', label: 'Not used yet', tone: '' },
+      ];
+  const filtered = q || filter !== 'all' || only !== 'all';
+  const checked = ago(report?.evaluated_at);
+
   return (
-    <section className={embedded ? 'rl-page rl-embedded' : 'ws-page rl-page'}>
-      <div className="ws-pagehead">
-        {embedded ? <h2>Rules</h2> : <h1>Rules</h1>}
-        <span className="rl-top">
-          {rules && <span className="ws-muted">{total} {total === 1 ? 'rule' : 'rules'}</span>}
-          {project && !embedded && (
-            <button type="button" className="btn ws-sm" onClick={runChecks} disabled={busy}>
-              {busy ? 'Checking...' : 'Run checks now'}
+    <section className="ws-page rl-page">
+      <header className="rl-hero">
+        <div>
+          <h1>{project ? 'Rules and checks' : 'Rule library'}</h1>
+          <p className="ws-muted">
+            {project
+              ? `These checks run on ${project.name}'s parts every time the parts list changes. Switch a rule off if it does not apply here; click a part to open it on the board.`
+              : 'Every rule you can use. A rule added here is in no project yet: open it and tick the projects that should use it. Rules added from a project are on there and show up here too.'}
+          </p>
+        </div>
+        <div className="rl-top">
+          {project && checked && <span className="ws-muted rl-when">Checked {checked}</span>}
+          {project && canEdit && (
+            <button type="button" className="btn ws-sm" onClick={recheck} disabled={busy}>
+              {busy ? 'Checking...' : 'Check again'}
             </button>
           )}
           {canEdit && (
             <button type="button" className="btn btn-primary ws-sm" onClick={() => setAdding(true)}>
+              <WsIcon name="plus" />
               Add rule
             </button>
           )}
-        </span>
-      </div>
-      <p className="ws-muted">
-        {project
-          ? 'Every time the parts list changes, these checks run on this board\'s actual parts, rails included. Each rule shows what it found.'
-          : 'Every rule you can use. Rules you add here go into your library: tick the projects that should use them. A rule added from a project\'s checks page is on in that project and shows up here too.'}
-      </p>
-      {report && project && !embedded && (
-        <p className="rl-summary" role="status">
-          <span className={report.summary.errors ? 'pill p-err' : 'pill p-ok'}>{report.summary.errors} {report.summary.errors === 1 ? 'error' : 'errors'}</span>
-          <span className={report.summary.warnings ? 'pill p-warn' : 'pill p-ok'}>{report.summary.warnings} {report.summary.warnings === 1 ? 'warning' : 'warnings'}</span>
-          <span className="pill p-ok">{report.summary.passed} passed</span>
-        </p>
-      )}
+        </div>
+      </header>
 
-      <div className="rl-bar">
-        <input type="search" placeholder="Search rules" aria-label="Search rules" value={query} onChange={(e) => setQuery(e.target.value)} />
-        <div className="ws-switch" role="group" aria-label="Group">
-          {nav.map((g) => (
-            <button key={g.id} type="button" aria-pressed={only === g.id} onClick={() => setOnly(g.id)}>
-              {g.title}
+      {error && <p className="ws-error" role="alert">{error}</p>}
+
+      {rules && (
+        <div className="rl-tiles" role="group" aria-label="Filter by result">
+          {tiles.map((t) => (
+            <button key={t.id} type="button" className={`rl-tile ${t.tone}`} aria-pressed={filter === t.id} onClick={() => setFilter(filter === t.id && t.id !== 'all' ? 'all' : t.id)}>
+              <b>{counts[t.id]}</b> <span>{t.label}</span>
             </button>
           ))}
         </div>
+      )}
+
+      <div className="rl-layout">
+        <aside className="rl-side" aria-label="Rule groups">
+          <input type="search" placeholder="Search rules" aria-label="Search rules" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <nav className="rl-groups">
+            {[{ id: 'all', title: 'All groups', total: all.length, failing: counts.error + counts.warning }, ...groups].map((g) => (
+              <button key={g.id} type="button" aria-label={g.title} aria-pressed={only === g.id} onClick={() => setOnly(g.id)}>
+                <span>{g.title}</span>
+                {g.failing > 0 && project && <i className="rl-bad" title={`${g.failing} failing`}>{g.failing}</i>}
+                <small>{g.total}</small>
+              </button>
+            ))}
+          </nav>
+        </aside>
+
+        <div className="rl-main">
+          {!rules && !error && <p className="ws-muted">Loading rules...</p>}
+          {shown.map((g) => (
+            <section key={g.id} className="rl-group" aria-labelledby={`rl-${g.id}`}>
+              <header>
+                <h2 id={`rl-${g.id}`}>{g.title}</h2>
+                <span className="ws-muted">{g.about}</span>
+              </header>
+              {g.rows.length ? (
+                <ul className="rl-rows">
+                  {g.rows.map(({ rule: r, entries, status }) => (
+                    <RuleRow
+                      key={r.id}
+                      rule={r}
+                      status={status}
+                      entries={entries}
+                      path={project ? path(project) : ''}
+                      onDelete={!r.builtin && r.created_by === user.id ? () => remove(r) : undefined}
+                      onActive={project && canEdit && g.id !== OTHER.id ? (on) => toggle(r, project.id, on) : undefined}
+                      projects={project ? undefined : projects}
+                      onToggle={project ? undefined : (pid, on) => toggle(r, pid, on)}
+                    />
+                  ))}
+                </ul>
+              ) : (
+                <p className="rl-empty">No rules of your own yet.{canEdit && ' Use Add rule to write one.'}</p>
+              )}
+            </section>
+          ))}
+          {rules && !shown.length && (
+            <div className="rl-none">
+              <p>No rule matches {q ? `"${query}"` : 'this filter'}.</p>
+              {filtered && (
+                <button type="button" className="btn ws-sm" onClick={() => (setQuery(''), setFilter('all'), setOnly('all'))}>
+                  Show all rules
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </div>
-
-      {error && <p className="ws-error" role="alert">{error}</p>}
-      {!rules && !error && <p className="ws-muted">Loading rules...</p>}
-
-      {groups
-        .filter((g) => only === 'all' || g.id === only)
-        .map((g) => (
-          <section key={g.id} className="rl-group" aria-labelledby={`rl-${g.id}`}>
-            <header>
-              <h2 id={`rl-${g.id}`}>{g.title}</h2>
-              <span className="ws-role">{g.rules.length}</span>
-              <span className="ws-muted">{g.about}</span>
-            </header>
-            {g.rules.length ? (
-              <ul className="rl-list">
-                {g.rules.map((r) => (
-                  <RuleCard
-                    key={r.id}
-                    rule={r}
-                    path={project ? path(project) : ''}
-                    entries={project ? byRule.get(r.id) ?? [] : undefined}
-                    onDelete={!r.builtin && r.created_by === user.id ? () => remove(r) : undefined}
-                    onActive={project && canEdit ? (on) => toggle(r, project.id, on) : undefined}
-                    projects={project ? undefined : projects}
-                    onToggle={project ? undefined : (pid, on) => toggle(r, pid, on)}
-                  />
-                ))}
-              </ul>
-            ) : (
-              <p className="ws-muted">No rules of your own yet.{canEdit && ' Use Add rule to write one.'}</p>
-            )}
-          </section>
-        ))}
-      {rules && !groups.some((g) => g.rules.length) && query && <p className="ws-muted">No rule matches "{query}".</p>}
 
       {adding && (
         <AddRule
           groups={groupNames}
-          note={project ? `It is used in ${project.name} right away and is added to your rule library.` : 'It goes into your rule library. Tick the projects that should use it afterwards.'}
+          note={project ? `It is on in ${project.name} right away and also goes into your rule library.` : 'It goes into your rule library. Tick the projects that should use it afterwards.'}
           onClose={() => setAdding(false)}
           onCreate={create}
         />

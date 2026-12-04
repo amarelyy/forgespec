@@ -1,4 +1,5 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useOutletContext, useSearchParams } from 'react-router';
 import type { BomItem, BomTotals, Component, Project } from '../index';
@@ -13,9 +14,12 @@ import { PartPanel } from './PartPanel';
 import { useProject } from './projects';
 import type { ShellContext } from './Shell';
 import { useStored } from './useStored';
+import { addLink, jointAt, LinkPair, newJointId, removeJoint, tapLink } from './wiring';
 
-type View = 'canvas' | 'split' | 'list';
-const VIEWS: [View, string][] = [['canvas', 'Canvas'], ['split', 'Split'], ['list', 'List']];
+/** Below this share of the board one side is too thin to use: letting go there shows only the other side. */
+const SNAP = 0.12;
+const snapShare = (v: number) => (v < SNAP ? 0 : v > 1 - SNAP ? 1 : v);
+const narrowScreen = () => window.matchMedia('(max-width: 760px)').matches;
 
 export function Workspace() {
   const id = useProject()!.id; // only rendered under ProjectGate, which has already found the project
@@ -27,17 +31,21 @@ export function Workspace() {
   const [notice, setNotice] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [dialog, setDialog] = useState<'add' | 'rail' | 'commit' | null>(null);
-  const [view, setView] = useState<View>(() => (window.matchMedia('(max-width: 760px)').matches ? 'list' : 'canvas'));
+  // How much of the board the parts list takes: 0 is canvas only, 1 is list only, anything between shows both.
+  const [share, setShare] = useStored<number>('fs.listshare', narrowScreen() ? 1 : 0);
   // Board arrangement is a personal preference, kept in this browser. Rails with parts live on the server.
   const [positions, setPositions] = useStored<Record<string, Point>>(`fs.board.${id}`, {});
   const [extraRails, setExtraRails] = useStored<string[]>(`fs.rails.${id}`, []);
   // Where each rail sits and how long it is, once it has been moved or stretched.
   const [railGeo, setRailGeo] = useStored<Record<string, RailGeo>>(`fs.railgeo.${id}`, {});
   // Wires drawn straight between two parts, so parts can be chained into a circuit. Also kept in this browser.
-  const [links, setLinks] = useStored<[string, string][]>(`fs.links.${id}`, []);
+  const [links, setLinks] = useStored<LinkPair[]>(`fs.links.${id}`, []);
+  // Dots where wires meet, so one wire can be joined onto another.
+  const [joints, setJoints] = useStored<Record<string, Point>>(`fs.joints.${id}`, {});
   // How far each wire was pushed from its automatic route (by wire id).
   const [shifts, setShifts] = useStored<Record<string, Shift>>(`fs.wireshift.${id}`, {});
   const [layoutRun, setLayoutRun] = useState(0);
+  const stage = useRef<HTMLDivElement>(null);
   // The Compatibility report links here with ?part=<id>: open that part once the list has loaded.
   const [query] = useSearchParams();
   const opened = useRef('');
@@ -67,7 +75,7 @@ export function Workspace() {
   const items = bom?.items ?? [];
   const lanes = useMemo(() => layoutBoard(bom?.items ?? [], extraRails, positions, railGeo), [bom, extraRails, positions, railGeo]);
   const rails = railNames(items, [...extraRails, '']);
-  const known = new Set(items.map((i) => i.id));
+  const known = new Set([...items.map((i) => i.id), ...Object.keys(joints)]);
   const liveLinks = links.filter(([a, b]) => known.has(a) && known.has(b)); // a removed part takes its wires with it
   const item = items.find((i) => i.id === selected) ?? null;
   const canEdit = !!project && project.role !== 'viewer';
@@ -112,8 +120,21 @@ export function Workspace() {
   };
   const resizeRail = (rail: string, x: number, width: number) => setRailGeo((old) => ({ ...old, [rail]: { ...(old[rail] ?? geoOf(rail)), x, width } }));
 
-  const link = (a: string, b: string) =>
-    setLinks((old) => (old.some(([x, y]) => (x === a && y === b) || (x === b && y === a)) ? old : [...old, [a, b]]));
+  const link = (a: string, b: string) => setLinks((old) => addLink(old, a, b));
+  const tap = (from: string, a: string, b: string, at: Point) => {
+    const j = newJointId();
+    setJoints((old) => ({ ...old, [j]: jointAt(at) }));
+    setLinks((old) => tapLink(old, a, b, from, j));
+  };
+  const drop = (from: string, at: Point) => {
+    const j = newJointId();
+    setJoints((old) => ({ ...old, [j]: jointAt(at) }));
+    setLinks((old) => addLink(old, from, j));
+  };
+  const removeJointAt = (j: string) => {
+    setLinks((old) => removeJoint(old, j));
+    setJoints(({ [j]: _gone, ...rest }) => rest);
+  };
   const unlink = (a: string, b: string) => setLinks((old) => old.filter(([x, y]) => !((x === a && y === b) || (x === b && y === a))));
 
   const add = async (c: Component, rail: string) => {
@@ -122,6 +143,8 @@ export function Workspace() {
     setSelected(res.item.id);
     setDialog(null);
   };
+
+  const view = share === 0 ? 'canvas' : share === 1 ? 'list' : 'split';
 
   if (error) {
     return (
@@ -139,11 +162,12 @@ export function Workspace() {
         createPortal(
           <>
             <div className="ws-switch" role="group" aria-label="View">
-              {VIEWS.map(([v, label]) => (
-                <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>
-                  {label}
-                </button>
-              ))}
+              <button type="button" aria-pressed={share === 0} onClick={() => setShare(0)} title="Show the board only">
+                Canvas
+              </button>
+              <button type="button" aria-pressed={share === 1} onClick={() => setShare(1)} title="Show the parts list only">
+                List
+              </button>
             </div>
             <span className="ws-role">{project.role}</span>
             {canEdit && (
@@ -155,17 +179,27 @@ export function Workspace() {
           actions,
         )}
 
-      <div className={`ws-stage view-${view}`}>
-        {view !== 'canvas' && <BomTable items={items} selected={selected} onSelect={setSelected} />}
-        {view !== 'list' && (
+      <div className={`ws-stage view-${view}`} ref={stage}>
+        {share > 0 && (
+          <div className="ws-pane" style={share < 1 ? { flexBasis: `${share * 100}%` } : undefined}>
+            <BomTable items={items} selected={selected} onSelect={setSelected} />
+          </div>
+        )}
+        <Splitter share={share} stage={stage} onChange={setShare} />
+        {share < 1 && (
           <div className="ws-canvas">
             <BoardCanvas
-              key={`${id}-${view}-${layoutRun}`}
+              key={`${id}-${layoutRun}`}
               lanes={lanes}
               selected={selected}
               canEdit={canEdit}
               onSelect={setSelected}
               links={liveLinks}
+              joints={joints}
+              onTap={tap}
+              onDrop={drop}
+              onJointMove={(j, p) => setJoints((old) => ({ ...old, [j]: p }))}
+              onJointRemove={removeJointAt}
               onWire={joinRail}
               onUnwire={leaveRail}
               onLink={link}
@@ -191,7 +225,7 @@ export function Workspace() {
               </button>
             </>
           )}
-          {view !== 'list' && (
+          {share < 1 && (
             <button type="button" className="btn ws-sm" onClick={() => (setPositions({}), setRailGeo({}), setShifts({}), setLayoutRun((n) => n + 1))}>
               Auto-layout
             </button>
@@ -290,5 +324,68 @@ function NameDialog({ title, label, button, required, onClose, onSubmit }: NameD
         </button>
       </form>
     </Modal>
+  );
+}
+
+/**
+ * The bar between the parts list and the canvas. Drag it to share the space; let go near either edge and that side
+ * takes the whole board, as if Canvas or List had been picked. From there, drag the bar back out to see both again.
+ */
+function Splitter({ share, stage, onChange }: { share: number; stage: RefObject<HTMLDivElement | null>; onChange: (v: number) => void }) {
+  const [live, setLive] = useState<number | null>(null);
+  const shown = live ?? share;
+
+  const down = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const box = stage.current?.getBoundingClientRect();
+    if (!box || e.button !== 0) return;
+    e.preventDefault();
+    const bar = e.currentTarget;
+    bar.setPointerCapture(e.pointerId);
+    const tall = narrowScreen(); // phones stack the list over the canvas
+    const at = (ev: PointerEvent) => Math.min(1, Math.max(0, tall ? (ev.clientY - box.top) / box.height : (ev.clientX - box.left) / box.width));
+    let last = share;
+    const move = (ev: PointerEvent) => setLive((last = at(ev)));
+    const up = () => {
+      bar.removeEventListener('pointermove', move);
+      bar.removeEventListener('pointerup', up);
+      bar.removeEventListener('pointercancel', up);
+      setLive(null);
+      onChange(snapShare(last));
+    };
+    bar.addEventListener('pointermove', move);
+    bar.addEventListener('pointerup', up);
+    bar.addEventListener('pointercancel', up);
+  };
+  const key = (e: ReactKeyboardEvent) => {
+    const step = { ArrowLeft: -0.05, ArrowUp: -0.05, ArrowRight: 0.05, ArrowDown: 0.05 }[e.key];
+    if (e.key === 'Home') onChange(0);
+    else if (e.key === 'End') onChange(1);
+    else if (step) onChange(snapShare(Math.min(1, Math.max(0, (share === 0 ? SNAP : share === 1 ? 1 - SNAP : share) + step))));
+    else return;
+    e.preventDefault();
+  };
+
+  return (
+    <div
+      className={`ws-split${live !== null ? ' is-dragging' : ''}${shown === 0 ? ' at-start' : shown === 1 ? ' at-end' : ''}`}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize the parts list and the canvas"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(shown * 100)}
+      tabIndex={0}
+      title="Drag to resize. Drag to an edge for canvas or list only. Double-click to split evenly."
+      onPointerDown={down}
+      onKeyDown={key}
+      onDoubleClick={() => onChange(share > 0 && share < 1 ? 0 : 0.4)}
+    >
+      <span aria-hidden="true" />
+      {live !== null && (
+        <i className="ws-split-ghost" style={{ ['--at' as string]: `${shown * 100}%` }} aria-hidden="true">
+          <b>{shown < SNAP ? 'Canvas only' : shown > 1 - SNAP ? 'List only' : `List ${Math.round(shown * 100)}%`}</b>
+        </i>
+      )}
+    </div>
   );
 }
