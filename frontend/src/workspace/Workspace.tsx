@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { Link, useOutletContext, useSearchParams } from 'react-router';
 import type { BomItem, BomTotals, Component, Project } from '../index';
 import { AddPart } from './AddPart';
-import { BoardCanvas, Shift } from './BoardCanvas';
+import { BoardCanvas, Shift, typing } from './BoardCanvas';
 import { BomTable } from './BomTable';
 import { errorText, money, useSession } from './context';
 import { WsIcon } from './icons';
@@ -30,7 +30,9 @@ export function Workspace() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<'add' | 'rail' | 'commit' | null>(null);
+  const [dialog, setDialog] = useState<'add' | 'rail' | 'commit' | 'keys' | null>(null);
+  // The last thing a shortcut did that can be taken back, shown with an Undo button.
+  const [undo, setUndo] = useState<{ text: string; run: () => Promise<unknown> | void } | null>(null);
   // How much of the board the parts list takes: 0 is canvas only, 1 is list only, anything between shows both.
   const [share, setShare] = useStored<number>('fs.listshare', narrowScreen() ? 1 : 0);
   // Board arrangement is a personal preference, kept in this browser. Rails with parts live on the server.
@@ -42,6 +44,8 @@ export function Workspace() {
   const [links, setLinks] = useStored<LinkPair[]>(`fs.links.${id}`, []);
   // Dots where wires meet, so one wire can be joined onto another.
   const [joints, setJoints] = useStored<Record<string, Point>>(`fs.joints.${id}`, {});
+  // Quarter turns of each part (Ctrl+R), kept in this browser like the rest of the arrangement.
+  const [rotations, setRotations] = useStored<Record<string, number>>(`fs.rot.${id}`, {});
   // How far each wire was pushed from its automatic route (by wire id).
   const [shifts, setShifts] = useStored<Record<string, Shift>>(`fs.wireshift.${id}`, {});
   const [layoutRun, setLayoutRun] = useState(0);
@@ -71,6 +75,11 @@ export function Workspace() {
     const t = setTimeout(() => setNotice(''), 6000);
     return () => clearTimeout(t);
   }, [notice]);
+  useEffect(() => {
+    if (!undo) return;
+    const t = setTimeout(() => setUndo(null), 8000);
+    return () => clearTimeout(t);
+  }, [undo]);
 
   const items = bom?.items ?? [];
   const lanes = useMemo(() => layoutBoard(bom?.items ?? [], extraRails, positions, railGeo), [bom, extraRails, positions, railGeo]);
@@ -146,6 +155,92 @@ export function Workspace() {
 
   const view = share === 0 ? 'canvas' : share === 1 ? 'list' : 'split';
 
+  const label = (it: BomItem) => it.designator || it.component.mpn;
+  const placeOf = (itemId: string) => lanes.flatMap((l) => l.parts).find((p) => p.item.id === itemId)?.position;
+
+  /** Take a part off the board. It is only marked removed, so Undo brings it back with its wires. */
+  const removePart = (it: BomItem) => {
+    setSelected(null);
+    setUndo({ text: `Deleted ${label(it)}`, run: () => change(() => api.bom.update(id, it.id, { status: 'active' })).then(() => setSelected(it.id)) });
+    void change(() => api.bom.remove(id, it.id));
+  };
+  /** A new line for the same component, next to the original (or wherever `at` says). */
+  const duplicate = async (src: Pick<BomItem, 'component_id' | 'rail' | 'extra_rails' | 'quantity' | 'unit_price_override' | 'notes'>, at?: Point, rot = 0) => {
+    setNotice('');
+    try {
+      const res = await api.bom.add(id, {
+        component_id: src.component_id,
+        rail: src.rail,
+        extra_rails: src.extra_rails,
+        quantity: src.quantity,
+        unit_price: src.unit_price_override ?? undefined,
+        notes: src.notes || undefined,
+        designator: nextDesignator(items),
+      });
+      if (at) setPositions((old) => ({ ...old, [res.item.id]: at }));
+      if (rot) setRotations((old) => ({ ...old, [res.item.id]: rot }));
+      await load();
+      setSelected(res.item.id);
+      setUndo({ text: `Added ${res.item.designator || 'a copy'}`, run: () => change(() => api.bom.remove(id, res.item.id, { hard: true })).then(() => setSelected(null)) });
+    } catch (e) {
+      setNotice(errorText(e));
+    }
+  };
+  const rotate = (itemId: string, by: number) => setRotations((old) => ({ ...old, [itemId]: (((old[itemId] ?? 0) + by) % 360 + 360) % 360 }));
+  const nudge = (itemId: string, dx: number, dy: number) => {
+    const p = placeOf(itemId);
+    if (p) setPositions((old) => ({ ...old, [itemId]: { x: p.x + dx, y: p.y + dy } }));
+  };
+
+  // Board shortcuts. They stay quiet while a field has focus or a dialog is open.
+  const keys = useRef<(e: KeyboardEvent) => void>(() => undefined);
+  keys.current = (e) => {
+    const mod = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase();
+    const it = item;
+    const stop = () => e.preventDefault();
+    if (e.key === '?' || (e.shiftKey && e.key === '/')) return stop(), setDialog('keys');
+    if (e.key === 'Escape') return setSelected(null);
+    if (mod && k === 'z' && undo) {
+      stop();
+      const u = undo;
+      setUndo(null);
+      return void u.run();
+    }
+    if (mod && k === 's' && canEdit) return stop(), setDialog('commit');
+    if (!mod && !e.altKey && k === 'a' && canEdit) return stop(), setDialog('add');
+    if (!mod && !e.altKey && e.key === '1') return setShare(0);
+    if (!mod && !e.altKey && e.key === '2') return setShare(1);
+    if (mod && k === 'v' && canEdit) {
+      const clip = readClip();
+      if (!clip) return;
+      stop();
+      const p = it ? placeOf(it.id) : undefined;
+      return void duplicate(clip, p ? { x: p.x + 40, y: p.y + 40 } : undefined, clip.rot);
+    }
+    if (!it) return;
+    if (mod && k === 'c') {
+      writeClip({ component_id: it.component_id, rail: it.rail, extra_rails: it.extra_rails, quantity: it.quantity, unit_price_override: it.unit_price_override, notes: it.notes, rot: rotations[it.id] ?? 0 });
+      return setNotice(`Copied ${label(it)}. Press Ctrl+V to paste it, here or in another project.`);
+    }
+    if (!canEdit) return;
+    if (e.key === 'Delete' || e.key === 'Backspace') return stop(), removePart(it);
+    if (mod && k === 'd') {
+      stop();
+      const p = placeOf(it.id);
+      return void duplicate(it, p ? { x: p.x + 40, y: p.y + 40 } : undefined, rotations[it.id] ?? 0);
+    }
+    if (mod && k === 'r') return stop(), rotate(it.id, e.shiftKey ? -90 : 90);
+    const step = e.shiftKey ? 50 : 10;
+    const arrow = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    if (arrow && share < 1) return stop(), nudge(it.id, arrow[0]!, arrow[1]!);
+  };
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => !typing(e) && keys.current(e);
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, []);
+
   if (error) {
     return (
       <section className="ws-page">
@@ -196,6 +291,7 @@ export function Workspace() {
               onSelect={setSelected}
               links={liveLinks}
               joints={joints}
+              rotations={rotations}
               onTap={tap}
               onDrop={drop}
               onJointMove={(j, p) => setJoints((old) => ({ ...old, [j]: p }))}
@@ -225,13 +321,25 @@ export function Workspace() {
               </button>
             </>
           )}
+          <button type="button" className="btn ws-sm ws-keysbtn" onClick={() => setDialog('keys')} title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">
+            <kbd>?</kbd>
+          </button>
           {share < 1 && (
             <button type="button" className="btn ws-sm" onClick={() => (setPositions({}), setRailGeo({}), setShifts({}), setLayoutRun((n) => n + 1))}>
               Auto-layout
             </button>
           )}
         </div>
-        {notice && <p className="ws-toast" role="status">{notice}</p>}
+        {notice && !undo && <p className="ws-toast" role="status">{notice}</p>}
+        {undo && (
+          <p className="ws-toast" role="status">
+            {undo.text}.{' '}
+            <button type="button" className="ws-link ws-toast-undo" onClick={() => (setUndo(null), void undo.run())}>
+              Undo
+            </button>
+            <span className="ws-toast-key"> Ctrl+Z</span>
+          </p>
+        )}
       </div>
 
       {item && (
@@ -245,10 +353,7 @@ export function Workspace() {
             onPatch={(patch) => (patch.rail !== undefined ? wire(item.id, patch.rail) : change(() => api.bom.update(id, item.id, patch)))}
             onOverride={(key, value, unit) => change(() => api.bom.overrideSpec(id, item.id, key, value, unit))}
             onReset={(key) => change(() => api.bom.clearOverride(id, item.id, key))}
-            onRemove={() => {
-              setSelected(null);
-              change(() => api.bom.remove(id, item.id));
-            }}
+            onRemove={() => removePart(item)}
           />
         </aside>
       )}
@@ -263,6 +368,7 @@ export function Workspace() {
         </span>
       </footer>
 
+      {dialog === 'keys' && <Shortcuts onClose={() => setDialog(null)} />}
       {dialog === 'add' && <AddPart rails={rails} onClose={() => setDialog(null)} onAdd={add} />}
       {dialog === 'rail' && (
         <NameDialog
@@ -387,5 +493,79 @@ function Splitter({ share, stage, onChange }: { share: number; stage: RefObject<
         </i>
       )}
     </div>
+  );
+}
+
+/** A copied part, kept in this browser so it can be pasted into another project too. */
+type Clip = Pick<BomItem, 'component_id' | 'rail' | 'extra_rails' | 'quantity' | 'unit_price_override' | 'notes'> & { rot: number };
+function readClip(): Clip | null {
+  try {
+    return JSON.parse(window.localStorage.getItem('fs.clip') ?? 'null') as Clip | null;
+  } catch {
+    return null;
+  }
+}
+function writeClip(clip: Clip) {
+  try {
+    window.localStorage.setItem('fs.clip', JSON.stringify(clip));
+  } catch {
+    // Storage blocked: copy and paste simply do nothing.
+  }
+}
+
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+const MOD = isMac ? '⌘' : 'Ctrl';
+export const SHORTCUTS: { group: string; keys: [string[], string][] }[] = [
+  {
+    group: 'Selected part',
+    keys: [
+      [[MOD, 'D'], 'Duplicate'],
+      [['Delete'], 'Delete (Backspace works too)'],
+      [[MOD, 'R'], 'Rotate a quarter turn clockwise'],
+      [[MOD, 'Shift', 'R'], 'Rotate anticlockwise'],
+      [[MOD, 'C'], 'Copy'],
+      [['←', '↑', '→', '↓'], 'Nudge 10 (hold Shift for 50)'],
+      [['Esc'], 'Deselect'],
+    ],
+  },
+  {
+    group: 'Board',
+    keys: [
+      [[MOD, 'V'], 'Paste the copied part'],
+      [[MOD, 'Z'], 'Undo the last delete or duplicate'],
+      [['A'], 'Add a part'],
+      [[MOD, 'S'], 'Commit a version'],
+      [['F'], 'Fit the board on screen'],
+      [['1'], 'Canvas only'],
+      [['2'], 'List only'],
+      [['Delete'], 'Remove the picked wire or joint'],
+      [['?'], 'Show these shortcuts'],
+    ],
+  },
+];
+
+function Shortcuts({ onClose }: { onClose: () => void }) {
+  return (
+    <Modal title="Keyboard shortcuts" onClose={onClose}>
+      <div className="ws-keys">
+        {SHORTCUTS.map((g) => (
+          <section key={g.group}>
+            <h3>{g.group}</h3>
+            <dl>
+              {g.keys.map(([combo, what]) => (
+                <div key={what}>
+                  <dt>
+                    {combo.map((k) => (
+                      <kbd key={k}>{k}</kbd>
+                    ))}
+                  </dt>
+                  <dd>{what}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ))}
+      </div>
+    </Modal>
   );
 }

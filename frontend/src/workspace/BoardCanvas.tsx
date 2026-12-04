@@ -15,7 +15,7 @@ import {
   useNodesState,
   useReactFlow,
 } from '@xyflow/react';
-import type { Connection, Edge, EdgeProps, FinalConnectionState, Node, NodeProps } from '@xyflow/react';
+import type { Connection, Edge, EdgeProps, FinalConnectionState, Node, NodeProps, ReactFlowInstance } from '@xyflow/react';
 import type { BomItem } from '../index';
 import { CARD_W, cardSpecs, Lane, MIN_RAIL, Point, RAIL_H, railLabel } from './layout';
 import { isJoint, JOINT } from './wiring';
@@ -27,7 +27,19 @@ export interface Shift {
   dy: number;
 }
 type Shiftable = { shift?: Shift; onShift?: (dx: number, dy: number) => void };
-type PartNode = Node<{ item: BomItem }, 'part'>;
+type PartNode = Node<{ item: BomItem; rot: number }, 'part'>;
+
+/** Turning a part: its ports go round with it, clockwise in quarter turns. */
+const SIDES = [Position.Top, Position.Right, Position.Bottom, Position.Left];
+const turn = (side: Position, rot: number) => SIDES[(SIDES.indexOf(side) + Math.round(rot / 90) + 4) % 4]!;
+/** A part turned on its side is narrower and taller. */
+export const TALL_W = 132;
+const partWidth = (rot: number) => (rot % 180 ? TALL_W : CARD_W);
+/** The port id that faces `side` once the part is turned by `rot`; top has a target and a source port. */
+function portFacing(side: Position, rot: number, role: 'source' | 'target'): string {
+  const base = turn(side, -rot);
+  return base === Position.Top ? (role === 'target' ? 't' : 'ts') : base === Position.Left ? 'l' : base === Position.Right ? 'r' : 'b';
+}
 /** A dot where wires meet. Drag it to move; drag from its middle to run another wire from it. */
 type JointNode = Node<{ picked: boolean; canEdit: boolean; onRemove: () => void }, 'joint'>;
 /** A part's wire down from a rail. The main rail's wire is fixed; a wire to an extra rail can be selected and removed. */
@@ -80,16 +92,17 @@ function Rail({ data }: NodeProps<RailNode>) {
 }
 
 function Part({ data, selected }: NodeProps<PartNode>) {
-  const { item } = data;
+  const { item, rot } = data;
   const status = item.compatibility.status;
+  const pin = turn(Position.Top, rot);
   return (
-    <div className={`ws-part is-${status}${selected ? ' is-sel' : ''}`} style={{ width: CARD_W }}>
-      {/* Top takes the rail's wire. In loose connection mode every port can start or end a wire. */}
-      <Handle id="t" type="target" position={Position.Top} className="ws-port" />
-      <Handle id="ts" type="source" position={Position.Top} className="ws-port" />
-      <Handle id="l" type="source" position={Position.Left} className="ws-port" />
-      <Handle id="r" type="source" position={Position.Right} className="ws-port" />
-      <Handle id="b" type="source" position={Position.Bottom} className="ws-port" />
+    <div className={`ws-part is-${status}${selected ? ' is-sel' : ''}${rot % 180 ? ' is-tall' : ''}`} data-pin={rot ? pin : undefined} style={{ width: partWidth(rot) }} title={rot ? `Turned ${rot}°` : undefined}>
+      {/* The pin side (top until the part is turned) takes the rail's wire. In loose mode every port can start or end a wire. */}
+      <Handle id="t" type="target" position={pin} className="ws-port is-pin" />
+      <Handle id="ts" type="source" position={pin} className="ws-port is-pin" />
+      <Handle id="l" type="source" position={turn(Position.Left, rot)} className="ws-port" />
+      <Handle id="r" type="source" position={turn(Position.Right, rot)} className="ws-port" />
+      <Handle id="b" type="source" position={turn(Position.Bottom, rot)} className="ws-port" />
       <span className="ws-part-top">
         <b>{item.designator || 'Part'}</b>
         <span className={`ws-dot is-${status}`} title={status === 'ok' ? 'Compatible' : status} />
@@ -180,12 +193,26 @@ function RemoveButton({ x, y, onClick }: { x: number; y: number; onClick: () => 
 }
 
 /** Orthogonal tap: down from the rail directly above the part, like a bus on a schematic. */
-function Wire({ id, sourceY, targetX, targetY, data }: EdgeProps<WireEdge>) {
+function Wire({ id, sourceY, targetX, targetY, targetPosition, data }: EdgeProps<WireEdge>) {
   const d = data!;
   const tap = Math.min(Math.max(targetX + (d.shift?.dx ?? 0), d.left + 14), d.right - 14);
-  const mid = (sourceY + targetY) / 2 + (d.shift?.dy ?? 0);
+  const dy = d.shift?.dy ?? 0;
+  // Down from the rail, then round to the side the part's pin faces and in, square corners only.
   const tone = d.extra || d.selected ? 'extra' : d.tone;
-  const path = `M ${tap},${sourceY} V ${mid} H ${targetX} V ${targetY}`;
+  let path: string;
+  let mid: number;
+  if (targetPosition === Position.Left || targetPosition === Position.Right) {
+    const ax = targetX + (targetPosition === Position.Left ? -26 : 26);
+    mid = sourceY + 30 + dy;
+    path = `M ${tap},${sourceY} V ${mid} H ${ax} V ${targetY} H ${targetX}`;
+  } else if (targetPosition === Position.Bottom) {
+    const ax = targetX - CARD_W / 2 - 26;
+    mid = sourceY + 30 + dy;
+    path = `M ${tap},${sourceY} V ${mid} H ${ax} V ${targetY + 26} H ${targetX} V ${targetY}`;
+  } else {
+    mid = (sourceY + targetY) / 2 + dy;
+    path = `M ${tap},${sourceY} V ${mid} H ${targetX} V ${targetY}`;
+  }
   return (
     <>
       <Hit id={id} path={path} />
@@ -223,14 +250,13 @@ function LinkWire({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targ
 const nodeTypes = { rail: Rail, part: Part, joint: Joint };
 const edgeTypes = { wire: Wire, link: LinkWire };
 
-const widthOf = (id: string) => (isJoint(id) ? JOINT : CARD_W);
 
 /** Which sides of two ends a wire joins: across when they sit side by side, up and down when they are stacked. */
-function sides(a: Point, aw: number, b: Point, bw: number): [string, string] {
+function sides(a: Point, aw: number, b: Point, bw: number): [Position, Position] {
   const ca = a.x + aw / 2;
   const cb = b.x + bw / 2;
-  if (Math.abs(cb - ca) >= (aw + bw) / 2) return cb > ca ? ['r', 'l'] : ['l', 'r'];
-  return b.y >= a.y ? ['b', 't'] : ['ts', 'b'];
+  if (Math.abs(cb - ca) >= (aw + bw) / 2) return cb > ca ? [Position.Right, Position.Left] : [Position.Left, Position.Right];
+  return b.y >= a.y ? [Position.Bottom, Position.Top] : [Position.Top, Position.Bottom];
 }
 
 interface Props {
@@ -247,6 +273,8 @@ interface Props {
   onDrop: (from: string, at: Point) => void;
   onJointMove: (joint: string, position: Point) => void;
   onJointRemove: (joint: string) => void;
+  /** Quarter turns of each part, in degrees, by BOM item id. */
+  rotations: Record<string, number>;
   /** A part was wired to a rail (in addition to its own). */
   onWire: (itemId: string, rail: string) => void;
   onUnwire: (itemId: string, rail: string) => void;
@@ -262,7 +290,7 @@ interface Props {
   onShift: (wireId: string, dx: number, dy: number) => void;
 }
 
-export function BoardCanvas({ lanes, selected, canEdit, links, joints, onTap, onDrop, onJointMove, onJointRemove, onSelect, onWire, onUnwire, onLink, onUnlink, onMove, onRailMove, onRailResize, shifts, onShift }: Props) {
+export function BoardCanvas({ lanes, selected, canEdit, links, joints, rotations, onTap, onDrop, onJointMove, onJointRemove, onSelect, onWire, onUnwire, onLink, onUnlink, onMove, onRailMove, onRailResize, shifts, onShift }: Props) {
   const [selWire, setSelWire] = useState<string | null>(null);
   // Callbacks live in a ref so the nodes are not rebuilt every time the page re-renders.
   const cb = useRef({ onRailResize, onJointRemove });
@@ -280,7 +308,7 @@ export function BoardCanvas({ lanes, selected, canEdit, links, joints, onTap, on
           selectable: false,
           deletable: false,
         },
-        ...lane.parts.map(({ item, position }) => ({ id: item.id, type: 'part' as const, position, data: { item }, selected: item.id === selected, deletable: false })),
+        ...lane.parts.map(({ item, position }) => ({ id: item.id, type: 'part' as const, position, data: { item, rot: rotations[item.id] ?? 0 }, selected: item.id === selected, deletable: false })),
       ]),
       ...Object.entries(joints).map(([id, position]) => ({
         id,
@@ -291,7 +319,7 @@ export function BoardCanvas({ lanes, selected, canEdit, links, joints, onTap, on
         deletable: false,
       })),
     ],
-    [lanes, joints, selected, selWire, canEdit],
+    [lanes, joints, rotations, selected, selWire, canEdit],
   );
   const [nodes, setNodes, onNodesChange] = useNodesState(computed);
   // Keep React Flow's measurements while taking new data and positions.
@@ -336,7 +364,11 @@ export function BoardCanvas({ lanes, selected, canEdit, links, joints, onTap, on
     const pa = at(a);
     const pb = at(b);
     if (!pa || !pb) return [];
-    const [from, to] = sides(pa, widthOf(a), pb, widthOf(b));
+    const rotA = rotations[a] ?? 0;
+    const rotB = rotations[b] ?? 0;
+    const [sa, sb] = sides(pa, isJoint(a) ? JOINT : partWidth(rotA), pb, isJoint(b) ? JOINT : partWidth(rotB));
+    const from = isJoint(a) ? portFacing(sa, 0, 'source') : portFacing(sa, rotA, 'source');
+    const to = isJoint(b) ? portFacing(sb, 0, 'target') : portFacing(sb, rotB, 'target');
     const id = `link:${a}:${b}`;
     return [{ id, type: 'link' as const, source: a, target: b, sourceHandle: from, targetHandle: to, data: { selected: id === selWire, canEdit, shift: shifts[id], onShift: (dx, dy) => onShift(id, dx, dy), onRemove: () => (setSelWire(null), onUnlink(a, b)) } }];
   });
@@ -388,8 +420,35 @@ export function BoardCanvas({ lanes, selected, canEdit, links, joints, onTap, on
     } else onTap(from, wire.source, wire.target, at);
   };
 
+  // Keys on the canvas itself: Delete takes away the picked wire or joint, F fits the board, Esc lets go.
+  const flowRef = useRef<ReactFlowInstance | null>(null);
+  const keys = useRef<(e: KeyboardEvent) => void>(() => undefined);
+  keys.current = (e) => {
+    if (e.key === 'Escape') return setSelWire(null);
+    if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      return void flowRef.current?.fitView({ padding: 0.15, maxZoom: 1.1, duration: 250 });
+    }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && selWire && canEdit) {
+      e.preventDefault();
+      if (isJoint(selWire)) onJointRemove(selWire);
+      else {
+        const w = wires.find((x) => x.id === selWire);
+        if (w?.type === 'link') onUnlink(w.source, w.target);
+        else if (w?.type === 'wire' && w.data?.extra) onUnwire(w.target, w.source.slice(5));
+      }
+      setSelWire(null);
+    }
+  };
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => !typing(e) && keys.current(e);
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, []);
+
   return (
     <ReactFlow
+      onInit={(rf) => (flowRef.current = rf as unknown as ReactFlowInstance)}
       nodes={nodes}
       edges={edges}
       nodeTypes={nodeTypes}
@@ -440,4 +499,11 @@ export function BoardCanvas({ lanes, selected, canEdit, links, joints, onTap, on
       <Controls showInteractive={false} position="bottom-left" />
     </ReactFlow>
   );
+}
+
+/** True while the user types in a field or a dialog is open: board shortcuts stay out of the way then. */
+export function typing(e: KeyboardEvent): boolean {
+  const t = e.target as HTMLElement | null;
+  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return true;
+  return !!document.querySelector('dialog[open]');
 }
