@@ -45,6 +45,15 @@ function statusOf(rule: Rule, entries: ReportEntry[]): Status {
   return entries.length ? 'na' : 'unchecked';
 }
 
+/** Where a rule comes from: built in for everyone, written in one project, or kept in someone's library. */
+type Origin = { label: string; kind: 'builtin' | 'here' | 'project' | 'library' };
+function originOf(rule: Rule, projectId: string | undefined, projects: Project[]): Origin {
+  if (rule.builtin) return { label: 'Global · built in', kind: 'builtin' };
+  if (rule.project_id && rule.project_id === projectId) return { label: 'Made in this project', kind: 'here' };
+  if (rule.project_id) return { label: `Made in ${projects.find((p) => p.id === rule.project_id)?.name ?? 'another project'}`, kind: 'project' };
+  return { label: 'Global · your library', kind: 'library' };
+}
+
 /** The filters along the top: what a tile counts, and which rules it keeps. */
 type Filter = 'all' | 'error' | 'warning' | 'pass' | 'idle' | 'off' | 'builtin' | 'mine' | 'unused';
 const keeps = (f: Filter, s: Status, r: Rule, userId: string) =>
@@ -107,6 +116,9 @@ function UsedIn({ rule, projects, onToggle }: { rule: Rule; projects: Project[];
 
 interface RowProps {
   rule: Rule;
+  origin: Origin;
+  /** In a project, for a rule it does not use yet: put it in. */
+  onAdd?: () => void;
   status: Status | null;
   entries: ReportEntry[];
   path: string;
@@ -119,11 +131,11 @@ interface RowProps {
 }
 
 /** One rule on one line: where it stands, its name, and its switch. Failures show underneath; the rest opens on click. */
-function RuleRow({ rule, status, entries, path, onDelete, onActive, projects, onToggle }: RowProps) {
+function RuleRow({ rule, origin, onAdd, status, entries, path, onDelete, onActive, projects, onToggle }: RowProps) {
   const [open, setOpen] = useState(false);
   const [sure, setSure] = useState(false);
   const s = status ? STATUS[status] : null;
-  const inProject = rule.active !== undefined;
+  const inProject = rule.active !== undefined && !onAdd;
   const used = (rule.project_ids ?? []).length;
   const body = `rl-more-${rule.id}`;
   return (
@@ -139,6 +151,9 @@ function RuleRow({ rule, status, entries, path, onDelete, onActive, projects, on
           {rule.description && <span className="rl-desc">{rule.description}</span>}
         </button>
         <span className="rl-badges">
+          <span className={`rl-origin is-${origin.kind}`} title={origin.kind === 'builtin' || origin.kind === 'library' ? 'A global rule: it can be used in any of your projects' : 'Written for one project'}>
+            {origin.label}
+          </span>
           {s && status !== 'off' && status !== 'pass' && <span className={`pill ${s.tone}`}>{s.label}</span>}
           <span className={`rl-sev is-${rule.severity}`} title={rule.severity === 'error' ? 'A failure is an error' : 'A failure is a warning'}>
             {rule.severity === 'error' ? 'Error' : 'Warning'}
@@ -154,6 +169,12 @@ function RuleRow({ rule, status, entries, path, onDelete, onActive, projects, on
             <input type="checkbox" role="switch" checked={rule.active !== false} disabled={!onActive} onChange={(e) => onActive?.(e.target.checked)} aria-label={`Use ${rule.name} in this project`} />
             <span aria-hidden="true" />
           </label>
+        )}
+        {onAdd && (
+          <button type="button" className="btn ws-sm rl-add" onClick={onAdd} aria-label={`Use ${rule.name} in this project`}>
+            <WsIcon name="plus" />
+            Use here
+          </button>
         )}
         <button type="button" className="rl-chev" aria-label={open ? 'Hide details' : 'Show details'} aria-expanded={open} aria-controls={body} onClick={() => setOpen(!open)}>
           <span aria-hidden="true" />
@@ -187,7 +208,7 @@ function RuleRow({ rule, status, entries, path, onDelete, onActive, projects, on
             )}
             <div>
               <dt>Source</dt>
-              <dd>{rule.builtin ? 'Built in' : 'Your rule'}</dd>
+              <dd>{origin.label}</dd>
             </div>
           </dl>
           {status === 'na' && <p className="ws-muted">The parts on this board lack the data this rule needs.</p>}
@@ -385,6 +406,9 @@ export function Rules() {
   const [query, setQuery] = useState('');
   const [only, setOnly] = useState<string>('all');
   const [filter, setFilter] = useState<Filter>('all');
+  // In a project: the rules it uses, or the other rules it could use.
+  const [tab, setTab] = useState<'used' | 'available'>('used');
+  const [moved, setMoved] = useState<{ rule: Rule; on: boolean } | null>(null);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const canEdit = project ? project.role !== 'viewer' : true; // anyone can add to their own library
@@ -406,6 +430,8 @@ export function Rules() {
     setReport(null);
     setFilter('all');
     setOnly('all');
+    setTab('used');
+    setMoved(null);
     void load();
   }, [load]);
 
@@ -425,6 +451,7 @@ export function Rules() {
   const toggle = async (rule: Rule, projectId: string, on: boolean) => {
     setError('');
     setRules((rs) => rs?.map((r) => (r.id !== rule.id ? r : project ? { ...r, active: on } : { ...r, project_ids: on ? [...(r.project_ids ?? []), projectId] : (r.project_ids ?? []).filter((x) => x !== projectId) })) ?? null);
+    if (project) setMoved({ rule, on });
     try {
       const out = await api.rules.setActive(projectId, rule.id, on);
       if (project && out?.report) setReport(out.report);
@@ -455,15 +482,18 @@ export function Rules() {
 
   // Every rule with where it stands, plus a stand-in for checks whose rule has gone.
   const all = useMemo(() => {
-    const listed = (rules ?? []).map((r) => ({ rule: r, entries: byRule.get(r.id) ?? [] }));
+    const inTab = (r: Rule) => !project || (tab === 'used' ? r.active !== false : r.active === false);
+    const listed = (rules ?? []).filter(inTab).map((r) => ({ rule: r, entries: byRule.get(r.id) ?? [] }));
     const known = new Set(listed.map((x) => x.rule.id));
-    const orphans = project
+    const orphans = project && tab === 'used'
       ? [...byRule.entries()]
           .filter(([id, es]) => !known.has(id) && es.some((e) => e.status === 'failed'))
           .map(([id, es]) => ({ rule: { id, project_id: null, name: es[0]!.rule_name, description: '', category: OTHER.id, severity: es[0]!.severity, kind: 'single', applies_a: '', applies_b: '', formula: '', enabled: true, builtin: true, created_at: '', updated_at: '' } as Rule, entries: es }))
       : [];
-    return [...listed, ...orphans].map((x) => ({ ...x, status: project ? statusOf(x.rule, x.entries) : null }));
-  }, [rules, byRule, project]);
+    return [...listed, ...orphans].map((x) => ({ ...x, status: project && tab === 'used' ? statusOf(x.rule, x.entries) : null }));
+  }, [rules, byRule, project, tab]);
+  const usedCount = (rules ?? []).filter((r) => r.active !== false).length;
+  const availableCount = (rules ?? []).length - usedCount;
 
   const counts = useMemo(() => {
     const c: Record<Filter, number> = { all: all.length, error: 0, warning: 0, pass: 0, idle: 0, off: 0, builtin: 0, mine: 0, unused: 0 };
@@ -490,8 +520,8 @@ export function Rules() {
         const mine = all.filter((x) => groupId(x.rule.category) === id);
         return { ...ids.get(id)!, total: mine.length, failing: mine.filter((x) => x.status === 'error' || x.status === 'warning').length };
       })
-      .filter((g) => g.total || (g.id === 'custom' && !!project));
-  }, [all, project]);
+      .filter((g) => g.total || (g.id === 'custom' && !!project && tab === 'used'));
+  }, [all, project, tab]);
 
   const shown = groups
     .filter((g) => only === 'all' || g.id === only)
@@ -499,7 +529,7 @@ export function Rules() {
       ...g,
       rows: matching.filter((x) => groupId(x.rule.category) === g.id).sort((a, b) => (a.status && b.status ? STATUS[a.status].rank - STATUS[b.status].rank : 0)),
     }))
-    .filter((g) => g.rows.length || (!q && filter === 'all' && g.id === 'custom' && !!project));
+    .filter((g) => g.rows.length || (!q && filter === 'all' && g.id === 'custom' && !!project && tab === 'used'));
 
   // Names offered when adding a rule: the groups that exist, with the ones the user made themselves first.
   const groupNames = useMemo(() => {
@@ -508,13 +538,14 @@ export function Rules() {
   }, [rules]);
 
   const tiles: { id: Filter; label: string; tone: string }[] = project
-    ? [
+    ? tab === 'available'
+      ? []
+      : [
         { id: 'all', label: 'All rules', tone: '' },
         { id: 'error', label: 'Errors', tone: counts.error ? 'is-err' : '' },
         { id: 'warning', label: 'Warnings', tone: counts.warning ? 'is-warn' : '' },
         { id: 'pass', label: 'Passing', tone: counts.pass ? 'is-ok' : '' },
         { id: 'idle', label: 'Not applicable', tone: '' },
-        { id: 'off', label: 'Switched off', tone: '' },
       ]
     : [
         { id: 'all', label: 'All rules', tone: '' },
@@ -529,11 +560,11 @@ export function Rules() {
     <section className="ws-page rl-page">
       <header className="rl-hero">
         <div>
-          <h1>{project ? 'Rules and checks' : 'Rule library'}</h1>
+          <h1>{project ? 'Rules and checks' : 'Global rule library'}</h1>
           <p className="ws-muted">
             {project
-              ? `These checks run on ${project.name}'s parts every time the parts list changes. Switch a rule off if it does not apply here; click a part to open it on the board.`
-              : 'Every rule you can use. A rule added here is in no project yet: open it and tick the projects that should use it. Rules added from a project are on there and show up here too.'}
+              ? `The rules ${project.name} uses run on its parts every time the parts list changes. Global rules from your library can be added here too.`
+              : 'Global rules: the built-in ones and every rule you wrote. A rule added here is in no project yet: open it and tick the projects that should use it. Rules added inside a project are on there and show up here too.'}
           </p>
         </div>
         <div className="rl-top">
@@ -554,7 +585,35 @@ export function Rules() {
 
       {error && <p className="ws-error" role="alert">{error}</p>}
 
-      {rules && (
+      {project && rules && (
+        <div className="rl-tabs" role="tablist" aria-label="Which rules">
+          <button type="button" role="tab" aria-selected={tab === 'used'} onClick={() => (setTab('used'), setFilter('all'), setOnly('all'))}>
+            <span>Used in this project</span>
+            <b>{usedCount}</b>
+            <small>Checked on every change</small>
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'available'} onClick={() => (setTab('available'), setFilter('all'), setOnly('all'))}>
+            <span>Available to add</span>
+            <b>{availableCount}</b>
+            <small>Global rules this project does not use</small>
+          </button>
+        </div>
+      )}
+      {moved && project && (
+        <p className="rl-moved" role="status">
+          <span>
+            <strong>{moved.rule.name}</strong> {moved.on ? 'is now used in this project.' : 'is no longer used here. It stays in your global library.'}
+          </span>
+          <button type="button" className="ws-link" onClick={() => (toggle({ ...moved.rule, active: moved.on }, project.id, !moved.on), setMoved(null))}>
+            Undo
+          </button>
+          <button type="button" className="ws-iconbtn" aria-label="Dismiss" onClick={() => setMoved(null)}>
+            <WsIcon name="close" />
+          </button>
+        </p>
+      )}
+
+      {rules && tiles.length > 0 && (
         <div className="rl-tiles" role="group" aria-label="Filter by result">
           {tiles.map((t) => (
             <button key={t.id} type="button" className={`rl-tile ${t.tone}`} aria-pressed={filter === t.id} onClick={() => setFilter(filter === t.id && t.id !== 'all' ? 'all' : t.id)}>
@@ -592,11 +651,13 @@ export function Rules() {
                     <RuleRow
                       key={r.id}
                       rule={r}
+                      origin={originOf(r, project?.id, projects)}
+                      onAdd={project && canEdit && tab === 'available' ? () => toggle(r, project.id, true) : undefined}
                       status={status}
                       entries={entries}
                       path={project ? path(project) : ''}
                       onDelete={!r.builtin && r.created_by === user.id ? () => remove(r) : undefined}
-                      onActive={project && canEdit && g.id !== OTHER.id ? (on) => toggle(r, project.id, on) : undefined}
+                      onActive={project && canEdit && g.id !== OTHER.id && tab === 'used' ? (on) => toggle(r, project.id, on) : undefined}
                       projects={project ? undefined : projects}
                       onToggle={project ? undefined : (pid, on) => toggle(r, pid, on)}
                     />
@@ -609,7 +670,7 @@ export function Rules() {
           ))}
           {rules && !shown.length && (
             <div className="rl-none">
-              <p>No rule matches {q ? `"${query}"` : 'this filter'}.</p>
+              <p>{project && tab === 'available' && !q && !availableCount ? 'This project already uses every rule you have.' : `No rule matches ${q ? `"${query}"` : 'this filter'}.`}</p>
               {filtered && (
                 <button type="button" className="btn ws-sm" onClick={() => (setQuery(''), setFilter('all'), setOnly('all'))}>
                   Show all rules
@@ -623,7 +684,7 @@ export function Rules() {
       {adding && (
         <AddRule
           groups={groupNames}
-          note={project ? `It is on in ${project.name} right away and also goes into your rule library.` : 'It goes into your rule library. Tick the projects that should use it afterwards.'}
+          note={project ? `It is made for ${project.name} and used here right away. It also shows up in your global rule library, so other projects can use it too.` : 'It goes into your rule library. Tick the projects that should use it afterwards.'}
           onClose={() => setAdding(false)}
           onCreate={create}
         />

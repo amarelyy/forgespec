@@ -9,7 +9,7 @@ import { Library } from './Library';
 import { ProjectGate, ProjectsProvider } from './projects';
 import { Settings } from './Settings';
 import { Shell } from './Shell';
-import { Soon } from './Soon';
+import { History } from './History';
 import { SubAssemblies } from './SubAssemblies';
 import { Compatibility } from './Compatibility';
 import { ExportPage } from './ExportPage';
@@ -54,7 +54,7 @@ export default function WorkspaceRoutes() {
           <Route path="projects/:slug" element={<ProjectGate />}>
             <Route index element={<Navigate to="bom" replace />} />
             <Route path="bom" element={<Workspace />} />
-            <Route path="history" element={<Soon page="history" />} />
+            <Route path="history" element={<History />} />
             <Route path="compatibility" element={<Compatibility />} />
             <Route path="sub-assemblies" element={<SubAssemblies />} />
             <Route path="export" element={<ExportPage />} />
