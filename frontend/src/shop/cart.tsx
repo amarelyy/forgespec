@@ -7,7 +7,7 @@ import { MaxButton, Modal } from '../workspace/Modal';
 import { useStored } from '../workspace/useStored';
 import { MiniTrack, stageLabel } from './track';
 import { AddressDraft, AddressForm, cityName, emptyAddress, toPlace } from './Address';
-import { emptyPayment, PaymentDraft, PaymentForm, payReady } from './Payment';
+import { emptyPayment, PaymentChecklist, PaymentDraft, PaymentForm, payReady } from './Payment';
 
 export const SHIPPING = 25_000;
 export const rupiah = (v: number) => `Rp ${Math.round(v).toLocaleString('id-ID')}`;
@@ -621,6 +621,7 @@ function Checkout({ items, onClose }: { items: CartItem[]; onClose: () => void }
             <dd className="sh-total">{rupiah(subtotal + shipping)}</dd>
           </dl>
 
+          {step === 'payment' && <PaymentChecklist value={pay} onChange={setPay} />}
           {error && <p className="ws-error" role="alert">{error}</p>}
           {step === 'delivery' ? (
             <>

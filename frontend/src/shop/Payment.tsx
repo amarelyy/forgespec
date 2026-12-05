@@ -119,6 +119,33 @@ function Tick({ done, children, onToggle, id }: { done: boolean; children: React
   );
 }
 
+/** A small "same as the delivery page" box, right under the field it fills. */
+function Same({ id, on, onToggle, children }: { id: string; on: boolean; onToggle: (on: boolean) => void; children: ReactNode }) {
+  return (
+    <label className="sh-same" htmlFor={id}>
+      <input id={id} type="checkbox" checked={on} onChange={(e) => onToggle(e.target.checked)} />
+      <span>{children}</span>
+    </label>
+  );
+}
+
+/** The last thing before the button: small print with ticks. Ordering stays locked until the terms are accepted. */
+export function PaymentChecklist({ value: p, onChange }: { value: PaymentDraft; onChange: (p: PaymentDraft) => void }) {
+  return (
+    <div className="sh-terms">
+      <ul className="sh-checklist">
+        <Tick done={detailsOk(p)} id="pay-details">
+          {p.kind === 'card' ? 'Card details are complete' : 'E-money number is filled in'}
+        </Tick>
+        <Tick id="pay-terms" done={p.terms} onToggle={(terms) => onChange({ ...p, terms })}>
+          I have read and agree to the terms and conditions and the returns policy
+        </Tick>
+      </ul>
+      <p className="sh-hint">{p.terms ? 'Demo only: nothing is charged and these details are not saved or sent anywhere.' : 'Accept the terms to unlock Place order. Demo only: nothing is charged.'}</p>
+    </div>
+  );
+}
+
 export function PaymentForm({
   value,
   onChange,
@@ -174,6 +201,9 @@ export function PaymentForm({
             Name on card
             <input value={p.holder} maxLength={60} autoComplete="cc-name" placeholder="As printed on the card" onChange={(e) => set({ holder: e.target.value })} />
           </label>
+          <Same id="pay-name" on={sameName} onToggle={(on) => set({ holder: on ? recipient : '' })}>
+            Name on card is the same as the recipient{recipient ? ` (${recipient})` : ''}
+          </Same>
           <label className="sh-field">
             Card number
             <input
@@ -209,30 +239,10 @@ export function PaymentForm({
         {card ? 'Phone number for the bank’s one-time code' : `${WALLETS.find((w) => w.id === p.wallet)!.label} phone number`}
         <input value={p.phone} type="tel" inputMode="tel" autoComplete="tel" placeholder="0812 3456 7890" maxLength={20} onChange={(e) => set({ phone: e.target.value })} />
       </label>
+      <Same id="pay-phone" on={same} onToggle={(on) => set({ phone: on ? phone : '' })}>
+        Phone number is the same as the delivery details{phone ? ` (${phone})` : ''}
+      </Same>
       {!card && <p className="sh-hint">You will get a payment request in the app after you place the order.</p>}
-
-      <h3 className="sh-co-h">Before you pay</h3>
-      <ul className="sh-checklist">
-        <Tick done={detailsOk(p)} id="pay-details">
-          {card ? 'Card details are complete' : 'E-money number is filled in'}
-        </Tick>
-        <Tick
-          id="pay-phone"
-          done={same}
-          onToggle={(on) => set({ phone: on ? phone : '' })}
-        >
-          Phone number is the same as the delivery details{phone ? ` (${phone})` : ''}
-        </Tick>
-        {card && (
-          <Tick id="pay-name" done={sameName} onToggle={(on) => set({ holder: on ? recipient : '' })}>
-            Name on card is the same as the recipient{recipient ? ` (${recipient})` : ''}
-          </Tick>
-        )}
-        <Tick id="pay-terms" done={p.terms} onToggle={(terms) => set({ terms })}>
-          I agree to the terms of sale and the returns policy
-        </Tick>
-      </ul>
-      <p className="sh-hint">Demo only: nothing is charged and these details are not saved or sent anywhere.</p>
     </div>
   );
 }
