@@ -377,31 +377,35 @@ export function AddressForm({ value, onChange }: { value: AddressDraft; onChange
 
       {!indo && (
         <div className="sh-addr-grid">
-          <label className="bp-field">
+          <label className="sh-field">
             State / Province
             <input value={a.region} maxLength={100} autoComplete="address-level1" onChange={(e) => set({ region: e.target.value })} />
           </label>
-          <label className="bp-field">
+          <label className="sh-field">
             City
             <input required value={a.cityText} maxLength={100} autoComplete="address-level2" onChange={(e) => set({ cityText: e.target.value })} />
           </label>
-          <label className="bp-field">
-            District / Area <small className="ws-muted">(optional)</small>
+          <label className="sh-field">
+            <span>
+              District / Area <small className="ws-muted">(optional)</small>
+            </span>
             <input value={a.districtText} maxLength={100} autoComplete="address-level3" onChange={(e) => set({ districtText: e.target.value })} />
           </label>
-          <label className="bp-field">
+          <label className="sh-field">
             Postal code
             <input required value={a.postal} minLength={3} maxLength={12} autoComplete="postal-code" onChange={(e) => set({ postal: e.target.value })} />
           </label>
         </div>
       )}
 
-      <label className="bp-field">
+      <label className="sh-field">
         Street, building, house number
         <input required value={a.street} minLength={3} maxLength={200} autoComplete="address-line1" placeholder="Jl. Ir. H. Juanda No. 100" onChange={(e) => set({ street: e.target.value })} />
       </label>
-      <label className="bp-field">
-        Address details <small className="ws-muted">(optional: RT/RW, block, unit, landmark)</small>
+      <label className="sh-field">
+        <span>
+          Address details <small className="ws-muted">(optional: RT/RW, block, unit, landmark)</small>
+        </span>
         <input value={a.detail} maxLength={200} autoComplete="address-line2" placeholder="RT 02/RW 05, blue gate next to the mosque" onChange={(e) => set({ detail: e.target.value })} />
       </label>
     </fieldset>

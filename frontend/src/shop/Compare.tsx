@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ShopKit as Kit, ShopPart } from '../index';
 import { WsIcon } from '../workspace/icons';
 import { MaxButton } from '../workspace/Modal';
-import { plural, rupiah, SHIPPING } from './cart';
+import { KitArt, plural, rupiah, SHIPPING } from './cart';
 import { checkCart } from './checks';
 import { fromPackage, Picks, priceOf, samePicks, toCart } from './picks';
 
@@ -49,6 +49,8 @@ export function Compare({
   });
   const [onlyDiff, setOnlyDiff] = useState(false);
   const [max, setMax] = useState(false);
+  /** Scrolled past the cards: they shrink to a slim bar so the rows keep the room. */
+  const [slim, setSlim] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -82,7 +84,7 @@ export function Compare({
     return new Set(ids).size > 1;
   };
   const slots = kit.slots.filter((s) => !onlyDiff || differs(s.id));
-  const grid = { gridTemplateColumns: `minmax(150px,190px) repeat(${cols.length}, minmax(230px,1fr))` };
+  const grid = { gridTemplateColumns: `repeat(${cols.length}, minmax(250px, 1fr))`, ['--cols' as string]: cols.length };
 
   return (
     <div className="cmp-wrap">
@@ -115,46 +117,51 @@ export function Compare({
           )}
         </div>
 
-        <div className="cmp-body">
-          <div className="cmp-grid" role="group" aria-label="Packages side by side" style={grid}>
-            {/* Column heads */}
-            <div className="cmp-corner" />
+        <div className="cmp-body" onScroll={(e) => {
+            const at = e.currentTarget.scrollTop;
+            setSlim((was) => (was ? at > 120 : at > 320));
+          }}>
+          <div className={`cmp-grid${slim ? ' is-slim' : ''}`} role="group" aria-label="Packages side by side" style={grid}>
+            {/* One card per package: what it is, what it costs, and the way to pick it. */}
             {cols.map((c, n) => {
               const total = priceOf(parts, c.picks);
               const edited = !samePicks(c.picks, c.start);
               return (
                 <div key={c.key} className={`cmp-colhead${c.pkg === null ? ' is-mine' : ''}`} aria-label={c.title}>
-                  <span className="cmp-colname">
-                    <strong>{c.title}</strong>
-                    {cols.length > 2 && (
-                      <button type="button" className="ws-iconbtn" aria-label={`Remove the ${c.title} column`} onClick={() => drop(c.key)}>
-                        <WsIcon name="close" />
-                      </button>
-                    )}
+                  {cols.length > 2 && (
+                    <button type="button" className="ws-iconbtn cmp-x" aria-label={`Remove the ${c.title} column`} onClick={() => drop(c.key)}>
+                      <WsIcon name="close" />
+                    </button>
+                  )}
+                  <span className="cmp-art">
+                    <KitArt kit={kit.id} size={84} />
                   </span>
+                  <strong className="cmp-name">{c.title}</strong>
                   <span className="cmp-tags">
                     {c.badge && <span className="sh-house">{c.badge}</span>}
                     {edited && <span className="cmp-edited">Changed</span>}
                     {total === cheapest && cols.length > 1 && <span className="cmp-best">Cheapest</span>}
                   </span>
-                  <b>{rupiah(total)}</b>
+                  <span className="cmp-price">
+                    <small>From</small>
+                    <b>{rupiah(total)}</b>
+                  </span>
                   <span className="cmp-acts">
-                    <button type="button" className="btn btn-primary ws-sm" onClick={() => onUse(c.picks, c.pkg ?? minePkg, c.pkg === null || edited)}>
+                    <button type="button" className="btn btn-primary" onClick={() => onUse(c.picks, c.pkg ?? minePkg, c.pkg === null || edited)}>
                       Use this
                     </button>
                     {edited && (
-                      <button type="button" className="btn ws-sm" onClick={() => reset(c.key)}>
+                      <button type="button" className="ws-link" onClick={() => reset(c.key)}>
                         Reset
                       </button>
                     )}
                   </span>
-                  {n === 0 && cols.length > 1 && <span className="cmp-base">Compared against this column</span>}
+                  {n === 0 && cols.length > 1 && <span className="cmp-base">Others are compared to this one</span>}
                 </div>
               );
             })}
 
-            {/* One row per part */}
-            <div className="cmp-section">Parts</div>
+            <h3 className="cmp-section">Parts</h3>
             {slots.map((s) => {
               const diff = differs(s.id);
               return (
@@ -162,6 +169,7 @@ export function Compare({
                   <div className="cmp-label">
                     {s.label}
                     {!s.required && <small>optional</small>}
+                    {diff && <em>differs</em>}
                   </div>
                   {cols.map((c, n) => {
                     const pick = c.picks[s.id]!;
@@ -196,6 +204,7 @@ export function Compare({
                           </span>
                         )}
                         {!pick.off && part.house && <span className="sh-house">ForgeSpec-made</span>}
+                        {flagged && <span className={`cmp-flag is-${flagged.severity}`}>{flagged.title}</span>}
                       </div>
                     );
                   })}
@@ -208,17 +217,14 @@ export function Compare({
               </div>
             )}
 
-            {/* Money */}
-            <div className="cmp-section">Price</div>
-            <div className="cmp-row is-money">
-              <div className="cmp-label">
-                Total with shipping
-              </div>
+            <h3 className="cmp-section">Price</h3>
+            <div className="cmp-row">
+              <div className="cmp-label">Total with shipping</div>
               {cols.map((c) => {
                 const total = priceOf(parts, c.picks);
                 const delta = total - priceOf(parts, cols[0]!.picks);
                 return (
-                  <div key={c.key} className="cmp-cell">
+                  <div key={c.key} className="cmp-cell cmp-big">
                     <b className="cmp-total">{rupiah(total + SHIPPING)}</b>
                     {c !== cols[0] && delta !== 0 && <span className={`cmp-delta ${delta > 0 ? 'is-up' : 'is-down'}`}>{`${delta > 0 ? '+' : '−'}${rupiah(Math.abs(delta))}`}</span>}
                   </div>
@@ -226,17 +232,14 @@ export function Compare({
               })}
             </div>
 
-            {/* Performance */}
-            {statLabels.length > 0 && <div className="cmp-section">Performance</div>}
+            {statLabels.length > 0 && <h3 className="cmp-section">Performance</h3>}
             {statLabels.map((label) => (
               <div key={label} className="cmp-row">
-                <div className="cmp-label">
-                  {label}
-                </div>
+                <div className="cmp-label">{label}</div>
                 {results.map((r, n) => {
                   const st = r.stats.find((x) => x.label === label);
                   return (
-                    <div key={cols[n]!.key} className={`cmp-cell cmp-stat${st?.tone ? ` is-${st.tone}` : ''}`}>
+                    <div key={cols[n]!.key} className={`cmp-cell cmp-big cmp-stat${st?.tone ? ` is-${st.tone}` : ''}`}>
                       {st?.value ?? '—'}
                     </div>
                   );
@@ -244,12 +247,9 @@ export function Compare({
               </div>
             ))}
 
-            {/* Checks */}
-            <div className="cmp-section">Checks</div>
+            <h3 className="cmp-section">Checks</h3>
             <div className="cmp-row">
-              <div className="cmp-label">
-                Works together?
-              </div>
+              <div className="cmp-label">Do the parts work together?</div>
               {results.map((r, n) => (
                 <div key={cols[n]!.key} className="cmp-cell">
                   {r.issues.length ? (
@@ -261,7 +261,9 @@ export function Compare({
                       ))}
                     </ul>
                   ) : (
-                    <span className="cmp-ok">All clear</span>
+                    <span className="cmp-ok">
+                      <WsIcon name="check" /> All clear
+                    </span>
                   )}
                 </div>
               ))}
@@ -270,7 +272,7 @@ export function Compare({
         </div>
         <footer className="cmp-foot">
           <span>
-            {plural(cols.length, 'column')} · rows marked in blue differ between columns, red and amber cells fail a check
+            {plural(cols.length, 'column')} · rows that differ between columns are marked, and a part that fails a check is flagged under it
           </span>
           <button type="button" className="btn ws-sm" onClick={onClose}>
             Close

@@ -77,6 +77,19 @@ const fillAddress = async (dialog: ReturnType<typeof within>) => {
   await userEvent.type(dialog.getByLabelText('Street, building, house number'), 'Jl. Ir. H. Juanda 100');
 };
 
+/** Delivery page done: on to payment, and fill in a card the quickest way. */
+const payByCard = async (dialog: ReturnType<typeof within>) => {
+  await userEvent.click(dialog.getByRole('button', { name: 'Continue to payment' }));
+  expect(await dialog.findByRole('heading', { name: 'Payment method' })).toBeInTheDocument();
+  expect(dialog.getByRole('button', { name: /Place order/ })).toBeDisabled();
+  await userEvent.type(dialog.getByLabelText('Name on card'), 'Ana Putri');
+  await userEvent.type(dialog.getByLabelText('Card number'), '4111111111111111');
+  await userEvent.type(dialog.getByLabelText('Expiration date'), '1239');
+  await userEvent.type(dialog.getByLabelText('CVV'), '123');
+  await userEvent.click(dialog.getByRole('checkbox', { name: /same as the delivery details/ }));
+  await userEvent.click(dialog.getByRole('checkbox', { name: /agree to the terms/ }));
+};
+
 const open = async (at = '/shop') => {
   const { default: WorkspaceRoutes } = await import('../workspace/WorkspaceRoutes');
   render(
@@ -128,7 +141,8 @@ describe('shop', () => {
     expect(dialog.getAllByText('All clear')).toHaveLength(3);
 
     await userEvent.selectOptions(dialog.getByRole('combobox', { name: 'Motors in ForgeSpec hand-built' }), 'mot-2004');
-    expect(dialog.getByText('Battery too weak for these motors')).toBeInTheDocument();
+    // Named under both parts it involves (motors, battery), and again in the checks.
+    expect(dialog.getAllByText('Battery too weak for these motors')).toHaveLength(3);
     expect(dialog.getByText('Changed')).toBeInTheDocument();
 
     await userEvent.click(dialog.getAllByRole('button', { name: 'Use this' })[0]!);
@@ -160,8 +174,8 @@ describe('shop', () => {
 
     const dialog = within(await screen.findByRole('dialog', { name: 'Checkout' }));
     await userEvent.type(dialog.getByLabelText('Phone / WhatsApp'), '0812345678');
-    expect(dialog.getByRole('button', { name: /Place order/ })).toBeDisabled();
     await fillAddress(dialog);
+    await payByCard(dialog);
     state.order.mockClear();
     await userEvent.click(dialog.getByRole('button', { name: /Place order/ }));
     await waitFor(() => expect(state.order).toHaveBeenCalledTimes(1));
@@ -184,6 +198,7 @@ describe('shop', () => {
     const dialog = within(await screen.findByRole('dialog', { name: 'Checkout' }));
     await userEvent.type(dialog.getByLabelText('Phone / WhatsApp'), '0812345678');
     await fillAddress(dialog);
+    await payByCard(dialog);
     await userEvent.click(dialog.getByRole('button', { name: /Place order/ }));
     await waitFor(() => expect(state.order).toHaveBeenCalled());
     const sent = state.order.mock.calls[0]![0] as unknown as { lines: { slot: string }[]; package_id: string | null };
@@ -258,5 +273,47 @@ describe('shop', () => {
     expect(await orders.findAllByText('Shipped')).toHaveLength(2);
     await userEvent.click(orders.getByRole('button', { name: 'Track order' }));
     expect(await screen.findByRole('list', { name: 'Delivery progress' })).toBeInTheDocument();
+  });
+
+  it('payment page: card or e-money, a checklist that ticks off, and nothing is sent', async () => {
+    localStorage.clear();
+    await open('/shop/mini-drone');
+    await userEvent.click(await screen.findByRole('button', { name: 'Buy now' }, { timeout: 4000 }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Checkout' }));
+    await userEvent.type(dialog.getByLabelText('Phone / WhatsApp'), '0812 3456 7890');
+    await fillAddress(dialog);
+    await userEvent.click(dialog.getByRole('button', { name: 'Continue to payment' }));
+
+    // The delivery page is summarised, and can be reopened.
+    expect(await dialog.findByText('0812 3456 7890', { selector: 'small' })).toBeInTheDocument();
+    expect(dialog.getByRole('listitem', { current: 'step' })).toHaveTextContent('Payment');
+
+    // Typing a card number picks the brand and groups the digits.
+    await userEvent.click(dialog.getByRole('radio', { name: 'Mastercard' }));
+    await userEvent.type(dialog.getByLabelText('Card number'), '4111111111111111');
+    expect(dialog.getByLabelText('Card number')).toHaveValue('4111 1111 1111 1111');
+    expect(dialog.getByRole('radio', { name: 'Visa' })).toBeChecked();
+
+    // Ticking "same phone" fills the number from the delivery page.
+    const phone = dialog.getByLabelText(/Phone number for the bank/);
+    await userEvent.click(dialog.getByRole('checkbox', { name: /same as the delivery details/ }));
+    expect(phone).toHaveValue('0812 3456 7890');
+    await userEvent.click(dialog.getByRole('checkbox', { name: /same as the delivery details/ }));
+    expect(phone).toHaveValue('');
+
+    // E-money asks for a wallet and a number instead of the card.
+    await userEvent.click(dialog.getByRole('radio', { name: 'E-money' }));
+    expect(dialog.queryByLabelText('Card number')).not.toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('radio', { name: 'OVO' }));
+    await userEvent.click(dialog.getByRole('checkbox', { name: /same as the delivery details/ }));
+    expect(dialog.getByLabelText('OVO phone number')).toHaveValue('0812 3456 7890');
+    expect(dialog.getByRole('button', { name: /Place order/ })).toBeDisabled();
+    await userEvent.click(dialog.getByRole('checkbox', { name: /agree to the terms/ }));
+    expect(dialog.getByRole('button', { name: /Place order/ })).toBeEnabled();
+
+    // Back to delivery keeps what was typed.
+    await userEvent.click(dialog.getByRole('button', { name: 'Back to delivery' }));
+    expect(dialog.getByLabelText('Phone / WhatsApp')).toHaveValue('0812 3456 7890');
+    expect(localStorage.getItem('fs.address.u1')).not.toMatch(/4111/);
   });
 });

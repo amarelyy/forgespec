@@ -122,7 +122,6 @@ export function ShopOrderPage() {
           })}
         </ol>
       )}
-      {t.simulated && !cancelled && <p className="sh-simnote">Status moves automatically for now, until the warehouse dashboard is connected.</p>}
 
       <div className="sh-trackgrid">
         <section className="sh-box" aria-labelledby="trk-log">

@@ -6,7 +6,8 @@ import { WsIcon } from '../workspace/icons';
 import { MaxButton, Modal } from '../workspace/Modal';
 import { useStored } from '../workspace/useStored';
 import { MiniTrack, stageLabel } from './track';
-import { AddressDraft, AddressForm, emptyAddress, toPlace } from './Address';
+import { AddressDraft, AddressForm, cityName, emptyAddress, toPlace } from './Address';
+import { emptyPayment, PaymentDraft, PaymentForm, payReady } from './Payment';
 
 export const SHIPPING = 25_000;
 export const rupiah = (v: number) => `Rp ${Math.round(v).toLocaleString('id-ID')}`;
@@ -415,32 +416,48 @@ function Lines({ lines }: { lines: { slot: string; name: string; qty: number; pr
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** One form for one or more kits; each kit becomes its own order. */
+/** Checkout in two pages: where it goes, then how it is paid. One form for one or more kits; each kit becomes its own order. */
 function Checkout({ items, onClose }: { items: CartItem[]; onClose: () => void }) {
   const { api, user } = useSession();
   const shop = useShop();
   const navigate = useNavigate();
   const slug = useMatch('/projects/:slug/*')?.params.slug;
+  const [step, setStep] = useState<'delivery' | 'payment'>('delivery');
   const [form, setForm] = useState({ name: user.name ?? '', phone: '', note: '' });
   const [saved, setSaved] = useStored<AddressDraft>(`fs.address.${user.id}`, emptyAddress());
   const [addr, setAddr] = useState<AddressDraft>(() => ({ ...emptyAddress(), ...saved }));
-  const place = toPlace(addr);
+  // Payment details stay in memory only: they are never stored.
+  const [pay, setPay] = useState<PaymentDraft>(emptyPayment);
   const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState<ShopOrder[] | null>(null);
+  const place = toPlace(addr);
+  const top = useRef<HTMLDivElement>(null);
 
   const subtotal = items.reduce((s, c) => s + c.subtotal, 0);
   const shipping = SHIPPING * items.length;
   const issues = items.flatMap((c) => c.issues.map((i) => ({ ...i, kit: c.kit_name })));
   const errors = issues.filter((i) => i.severity === 'error');
+  const parts = items.reduce((n, c) => n + c.lines.reduce((m, l) => m + l.qty, 0), 0);
+  const blocked = errors.length > 0 && !sure;
+
+  const go = (to: 'delivery' | 'payment') => {
+    setStep(to);
+    setError('');
+    top.current?.closest('.ws-modal-body')?.scrollTo?.({ top: 0 });
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (step === 'delivery') {
+      if (!place) return setError('Finish the shipping address first.');
+      setSaved(addr);
+      return go('payment');
+    }
+    if (!place || !payReady(pay)) return;
     setBusy(true);
     setError('');
-    if (!place) return setBusy(false), setError('Finish the shipping address first.');
-    setSaved(addr);
     const contact = { name: form.name, phone: form.phone, place, ...(form.note.trim() ? { note: form.note } : {}) };
     const placed: ShopOrder[] = [];
     try {
@@ -492,17 +509,26 @@ function Checkout({ items, onClose }: { items: CartItem[]; onClose: () => void }
     );
 
   const field = (k: keyof typeof form) => ({ value: form[k], onChange: (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value }) });
+  const where = place ? [addr.street, addr.village?.name ?? addr.cityText, addr.city ? cityName(addr.city) : '', addr.postal].filter(Boolean).join(', ') : '';
 
   return (
     <Modal title="Checkout" onClose={onClose} wide>
-      <form className="sh-form sh-co" onSubmit={submit}>
-        <div className="sh-co-col">
-          <h3 className="sh-co-h">Your order</h3>
-          {items.map((c) => (
-            <section key={c.id} className="sh-co-kit">
-              <header>
-                <KitArt kit={c.kit_id} size={34} />
-                <span>
+      <form className="sh-form sh-co" onSubmit={submit} noValidate={step === 'payment'}>
+        <div className="sh-co-cart" ref={top}>
+          <button type="button" className="sh-co-back" onClick={onClose}>
+            <WsIcon name="back" /> Keep shopping
+          </button>
+          <div>
+            <h3 className="sh-co-title">Your order</h3>
+            <p className="sh-co-sub">
+              {plural(items.length, 'kit')}, {plural(parts, 'part')}
+            </p>
+          </div>
+          <ul className="sh-co-items">
+            {items.map((c) => (
+              <li key={c.id}>
+                <KitArt kit={c.kit_id} size={52} />
+                <span className="sh-co-name">
                   <strong>{c.kit_name}</strong>
                   <small>
                     {c.package_name}
@@ -510,18 +536,13 @@ function Checkout({ items, onClose }: { items: CartItem[]; onClose: () => void }
                   </small>
                 </span>
                 <b>{rupiah(c.subtotal)}</b>
-              </header>
-              <Lines lines={c.lines} />
-            </section>
-          ))}
-          <dl className="sh-money">
-            <dt>Parts</dt>
-            <dd>{rupiah(subtotal)}</dd>
-            <dt>Shipping{items.length > 1 ? ` (${items.length} parcels)` : ''}</dt>
-            <dd>{rupiah(shipping)}</dd>
-            <dt className="sh-total">Total</dt>
-            <dd className="sh-total">{rupiah(subtotal + shipping)}</dd>
-          </dl>
+                <details>
+                  <summary>Show {plural(c.lines.reduce((n, l) => n + l.qty, 0), 'part')}</summary>
+                  <Lines lines={c.lines} />
+                </details>
+              </li>
+            ))}
+          </ul>
 
           {issues.length > 0 && (
             <div className={`sh-warnbox is-${errors.length ? 'error' : 'warning'}`}>
@@ -543,28 +564,81 @@ function Checkout({ items, onClose }: { items: CartItem[]; onClose: () => void }
           )}
         </div>
 
-        <div className="sh-co-col">
-          <h3 className="sh-co-h">Deliver to</h3>
-          <div className="sh-addr-grid">
-            <label className="bp-field">
-              Recipient name
-              <input required maxLength={100} autoComplete="name" {...field('name')} />
-            </label>
-            <label className="bp-field">
-              Phone / WhatsApp
-              <input required minLength={6} maxLength={30} inputMode="tel" autoComplete="tel" {...field('phone')} />
-            </label>
-          </div>
-          <AddressForm value={addr} onChange={setAddr} />
-          <label className="bp-field">
-            Note for us <small className="ws-muted">(optional)</small>
-            <input maxLength={500} {...field('note')} />
-          </label>
+        <div className="sh-co-panel">
+          <ol className="sh-costeps" aria-label="Checkout steps">
+            <li className={step === 'delivery' ? 'is-now' : 'is-done'} aria-current={step === 'delivery' ? 'step' : undefined}>
+              <span>{step === 'delivery' ? '1' : <WsIcon name="check" />}</span> Delivery
+            </li>
+            <li className={step === 'payment' ? 'is-now' : ''} aria-current={step === 'payment' ? 'step' : undefined}>
+              <span>2</span> Payment
+            </li>
+          </ol>
+
+          {step === 'delivery' ? (
+            <>
+              <h3 className="sh-co-h">Delivery details</h3>
+              <div className="sh-addr-grid">
+                <label className="sh-field">
+                  Recipient name
+                  <input required maxLength={100} autoComplete="name" {...field('name')} />
+                </label>
+                <label className="sh-field">
+                  Phone / WhatsApp
+                  <input required minLength={6} maxLength={30} inputMode="tel" autoComplete="tel" {...field('phone')} />
+                </label>
+              </div>
+              <AddressForm value={addr} onChange={setAddr} />
+              <label className="sh-field">
+                <span>
+                  Note for us <small className="ws-muted">(optional)</small>
+                </span>
+                <input maxLength={500} {...field('note')} />
+              </label>
+            </>
+          ) : (
+            <>
+              <div className="sh-co-sum">
+                <WsIcon name="pin" />
+                <span>
+                  <strong>{form.name}</strong>
+                  <small>{form.phone}</small>
+                  <small>{where}</small>
+                </span>
+                <button type="button" className="ws-link" onClick={() => go('delivery')}>
+                  Change
+                </button>
+              </div>
+              <PaymentForm value={pay} onChange={setPay} recipient={form.name} phone={form.phone} />
+            </>
+          )}
+
+          <dl className="sh-money">
+            <dt>Subtotal</dt>
+            <dd>{rupiah(subtotal)}</dd>
+            <dt>Shipping{items.length > 1 ? ` (${items.length} parcels)` : ''}</dt>
+            <dd>{rupiah(shipping)}</dd>
+            <dt className="sh-total">Total</dt>
+            <dd className="sh-total">{rupiah(subtotal + shipping)}</dd>
+          </dl>
+
           {error && <p className="ws-error" role="alert">{error}</p>}
-          <p className="ws-muted sh-note">No payment is taken here. We confirm the order with you before it ships.</p>
-          <button type="submit" className="btn btn-primary" disabled={busy || !place || (errors.length > 0 && !sure)}>
-            {busy ? 'Placing order…' : `Place order · ${rupiah(subtotal + shipping)}`}
-          </button>
+          {step === 'delivery' ? (
+            <>
+              <p className="sh-hint">No payment is taken on this page. You choose how to pay next.</p>
+              <button type="submit" className="btn btn-primary sh-co-go" disabled={blocked}>
+                Continue to payment
+              </button>
+            </>
+          ) : (
+            <>
+              <button type="submit" className="btn btn-primary sh-co-go" disabled={busy || blocked || !payReady(pay)}>
+                {busy ? 'Placing order…' : `Place order · ${rupiah(subtotal + shipping)}`}
+              </button>
+              <button type="button" className="btn sh-co-alt" onClick={() => go('delivery')}>
+                Back to delivery
+              </button>
+            </>
+          )}
         </div>
       </form>
     </Modal>
