@@ -91,6 +91,11 @@ export function Compare({
             <h2 id="cmp-title">Compare {kit.name} packages</h2>
             <p>Change any part in a column to see what it does to the price, the performance and the checks. Nothing changes on the page until you pick “Use this”.</p>
           </div>
+          <button type="button" className="ws-iconbtn" aria-label="Close comparison" onClick={onClose}>
+            <WsIcon name="close" />
+          </button>
+        </header>
+        <div className="cmp-tools">
           <label className="cmp-diff">
             <input type="checkbox" checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} />
             Only show differences
@@ -105,10 +110,7 @@ export function Compare({
               ))}
             </select>
           )}
-          <button type="button" className="ws-iconbtn" aria-label="Close comparison" onClick={onClose}>
-            <WsIcon name="close" />
-          </button>
-        </header>
+        </div>
 
         <div className="cmp-body">
           <div className="cmp-grid" role="group" aria-label="Packages side by side" style={grid}>
