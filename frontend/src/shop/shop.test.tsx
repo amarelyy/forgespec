@@ -5,12 +5,38 @@ import { describe, expect, it, vi } from 'vitest';
 import { KITS, PARTS } from '../../../backend/src/modules/shop/catalog';
 
 const user = { id: 'u1', email: 'a@b.co', name: 'Ana', created_at: '' };
-const state = vi.hoisted(() => ({
-  order: vi.fn(async (input: { lines: { qty: number }[] }) => ({
-    id: 'o1', number: 1001, kit_id: 'mini-drone', package_id: null, lines: input.lines.map((l) => ({ ...l, name: 'x', price: 1 })),
-    contact: { name: 'Ana', phone: '0812345678', address: 'Jl. Merdeka 1' }, subtotal: 1, shipping: 25000, total: 25001, acknowledged: [], status: 'placed', created_at: '',
-  })),
-}));
+const state = vi.hoisted(() => {
+  const steps = (reached: number) =>
+    ['placed', 'confirmed', 'packed', 'shipped', 'delivered'].map((id, n) => ({ id, label: { placed: 'Waiting for confirmation', confirmed: 'Confirmed', packed: 'Packed', shipped: 'Shipped', delivered: 'Delivered' }[id]!, detail: `About ${id}`, at: n <= reached ? '2026-12-01T00:00:00Z' : null }));
+  const tracking = (stage: string, reached: number) => ({
+    stage, simulated: true, steps: steps(reached), courier: reached >= 3 ? 'JNE REG' : null, resi: reached >= 3 ? 'JN0000000001' : null, eta: '2026-12-04T00:00:00Z',
+    events: [{ at: '2026-12-02T00:00:00Z', text: 'Picked up by JNE REG', place: 'Bandung' }, { at: '2026-12-01T00:00:00Z', text: 'Order placed' }],
+  });
+  const shipped = {
+    id: 'o0', number: 1000, kit_id: 'line-follower', package_id: 'classic', lines: [{ slot: 'mcu', part_id: 'mcu-nano', name: 'Arduino Nano compatible', qty: 1, price: 55000 }],
+    contact: { name: 'Ana', phone: '0812345678', address: 'x', place: { country: 'ID', street: 'Jl. Juanda 100', detail: 'RT 02/RW 05', village: 'Dago', district: 'Coblong', city: 'Kota Bandung', province: 'Jawa Barat', postal_code: '40135' } },
+    subtotal: 55000, shipping: 25000, total: 80000, acknowledged: [], status: 'placed', created_at: '2026-12-01T00:00:00Z', tracking: tracking('shipped', 3),
+  };
+  return {
+    shipped,
+    order: vi.fn(async (input: { lines: { qty: number }[] }) => ({
+      id: 'o1', number: 1001, kit_id: 'mini-drone', package_id: null, lines: input.lines.map((l) => ({ ...l, name: 'x', price: 1 })),
+      contact: { name: 'Ana', phone: '0812345678', address: 'Jl. Merdeka 1' }, subtotal: 1, shipping: 25000, total: 25001, acknowledged: [], status: 'placed', created_at: '', tracking: tracking('placed', 0),
+    })),
+  };
+});
+
+const villages = [
+  { id: '32.73.02.1001', name: 'Dago', postal: '40135' },
+  { id: '32.73.02.1002', name: 'Lebak Siliwangi', postal: '40132' },
+  { id: '32.73.02.1003', name: 'Sekeloa', postal: '40134' },
+  { id: '32.73.02.1004', name: 'Cipaganti', postal: '40132' },
+];
+const geo = {
+  province: { id: '32', name: 'Jawa Barat' },
+  city: { id: '32.73', kind: 'Kota', name: 'Bandung' },
+  district: { id: '32.73.02', name: 'Coblong' },
+};
 
 vi.mock('../ui/api', () => ({
   api: {
@@ -25,11 +51,31 @@ vi.mock('../ui/api', () => ({
         const ids = new Set(kit.slots.flatMap((s) => s.options));
         return { kit, parts: PARTS.filter((p) => ids.has(p.id)), shipping: 25000 };
       },
-      orders: async () => [{ id: 'o0', number: 1000, kit_id: 'line-follower', package_id: 'classic', lines: [{ slot: 'mcu', part_id: 'mcu-nano', name: 'Arduino Nano compatible', qty: 1, price: 55000 }], contact: {}, subtotal: 55000, shipping: 25000, total: 80000, acknowledged: [], status: 'placed', created_at: '2026-12-01T00:00:00Z' }],
+      orders: async () => [state.shipped],
+      orderById: async (id: string) => {
+        if (id !== 'o0') throw new Error('Order not found');
+        return state.shipped;
+      },
       order: state.order,
+    },
+    geo: {
+      provinces: async () => [geo.province, { id: '31', name: 'DKI Jakarta' }],
+      cities: async () => [geo.city, { id: '32.04', kind: 'Kabupaten', name: 'Bandung' }],
+      districts: async () => [geo.district],
+      villages: async () => villages,
+      search: async (q: string) => villages.filter((v) => `${v.name} coblong bandung ${v.postal}`.toLowerCase().includes(q.toLowerCase().split(' ')[0]!)).map((village) => ({ ...geo, village })),
     },
   },
 }));
+
+/** Fills the address by searching for the area, the quickest path. */
+const fillAddress = async (dialog: ReturnType<typeof within>) => {
+  await userEvent.type(dialog.getByRole('combobox', { name: /Find your area/ }), 'dago');
+  await userEvent.click(await dialog.findByRole('option', { name: /Dago, Coblong, Kota Bandung, Jawa Barat/ }));
+  expect(dialog.getByRole('combobox', { name: 'Postal code' })).toHaveValue('40135');
+  expect(dialog.getByRole('status')).toHaveTextContent('40135 is the postal code for Dago, Coblong');
+  await userEvent.type(dialog.getByLabelText('Street, building, house number'), 'Jl. Ir. H. Juanda 100');
+};
 
 const open = async (at = '/shop') => {
   const { default: WorkspaceRoutes } = await import('../workspace/WorkspaceRoutes');
@@ -114,11 +160,16 @@ describe('shop', () => {
 
     const dialog = within(await screen.findByRole('dialog', { name: 'Checkout' }));
     await userEvent.type(dialog.getByLabelText('Phone / WhatsApp'), '0812345678');
-    await userEvent.type(dialog.getByLabelText('Shipping address'), 'Jl. Merdeka 1, Bandung');
+    expect(dialog.getByRole('button', { name: /Place order/ })).toBeDisabled();
+    await fillAddress(dialog);
     state.order.mockClear();
     await userEvent.click(dialog.getByRole('button', { name: /Place order/ }));
     await waitFor(() => expect(state.order).toHaveBeenCalledTimes(1));
-    expect(state.order.mock.calls[0]![0]).toMatchObject({ kit_id: 'line-follower', package_id: 'classic' });
+    expect(state.order.mock.calls[0]![0]).toMatchObject({
+      kit_id: 'line-follower',
+      package_id: 'classic',
+      contact: { place: { country: 'ID', village_id: '32.73.02.1001', postal_code: '40135', street: 'Jl. Ir. H. Juanda 100' } },
+    });
     expect(await screen.findByRole('button', { name: 'Cart' })).toBeInTheDocument();
   });
 
@@ -132,7 +183,7 @@ describe('shop', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Buy now' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Checkout' }));
     await userEvent.type(dialog.getByLabelText('Phone / WhatsApp'), '0812345678');
-    await userEvent.type(dialog.getByLabelText('Shipping address'), 'Jl. Merdeka 1, Bandung');
+    await fillAddress(dialog);
     await userEvent.click(dialog.getByRole('button', { name: /Place order/ }));
     await waitFor(() => expect(state.order).toHaveBeenCalled());
     const sent = state.order.mock.calls[0]![0] as unknown as { lines: { slot: string }[]; package_id: string | null };
@@ -140,5 +191,72 @@ describe('shop', () => {
     expect(sent.lines).toHaveLength(7);
     expect(sent.package_id).toBeNull();
     expect(await screen.findByText('#1001')).toBeInTheDocument();
+  });
+
+  it('picks an address step by step: postal codes come from the district, a shared code asks for the village', async () => {
+    localStorage.clear();
+    await open('/shop/mini-drone');
+    await userEvent.click(await screen.findByRole('button', { name: 'Buy now' }, { timeout: 4000 }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Checkout' }));
+    expect(dialog.getByRole('combobox', { name: /City/ })).toBeDisabled();
+
+    const pick = async (box: RegExp | string, text: string, option: RegExp | string) => {
+      await userEvent.type(dialog.getByRole('combobox', { name: box }), text);
+      await userEvent.click(await dialog.findByRole('option', { name: option }));
+    };
+    await pick('Province', 'jawa', 'Jawa Barat');
+    await pick(/City/, 'kota', 'Kota Bandung');
+    await pick(/District/, 'cob', 'Coblong');
+    // 40132 is shared by two villages, so the village stays open and the list narrows to them.
+    await pick('Postal code', '4013', /^40132/);
+    expect(dialog.getByRole('status')).toHaveTextContent('40132 covers several villages');
+    await userEvent.click(dialog.getByRole('combobox', { name: /Village/ }));
+    expect(dialog.getAllByRole('option').map((o) => o.textContent)).toEqual(['Lebak Siliwangi40132', 'Cipaganti40132']);
+    await userEvent.click(dialog.getByRole('option', { name: /Cipaganti/ }));
+    expect(dialog.getByRole('status')).toHaveTextContent('40132 is the postal code for Cipaganti, Coblong');
+
+    // Another country switches to typed fields.
+    await pick('Country', 'singa', 'Singapore');
+    expect(dialog.queryByRole('combobox', { name: 'Province' })).not.toBeInTheDocument();
+    expect(dialog.getByLabelText('City')).toBeInTheDocument();
+  });
+
+  it('popups can be maximised and restored', async () => {
+    await open('/shop/mini-drone');
+    await userEvent.click(await screen.findByRole('button', { name: 'Buy now' }, { timeout: 4000 }));
+    const modal = await screen.findByRole('dialog', { name: 'Checkout' });
+    await userEvent.click(within(modal).getByRole('button', { name: 'Maximise window' }));
+    expect(modal).toHaveClass('is-max');
+    await userEvent.click(within(modal).getByRole('button', { name: 'Restore window size' }));
+    expect(modal).not.toHaveClass('is-max');
+    await userEvent.click(within(modal).getByRole('button', { name: 'Close' }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Compare packages' }));
+    const cmp = screen.getByRole('dialog', { name: 'Compare Mini drone packages' });
+    await userEvent.click(within(cmp).getByRole('button', { name: 'Maximise comparison' }));
+    expect(cmp).toHaveClass('is-max');
+  });
+
+  it('tracks an order: progress steps, courier log, address', async () => {
+    await open('/shop/orders/o0');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Line follower robot' }, { timeout: 4000 })).toBeInTheDocument();
+    const steps = within(screen.getByRole('list', { name: 'Delivery progress' }));
+    expect(steps.getAllByRole('listitem').map((li) => li.className)).toEqual(['is-done', 'is-done', 'is-done', 'is-now', 'is-todo']);
+    expect(steps.getByText('Shipped').closest('li')).toHaveAttribute('aria-current', 'step');
+    expect(screen.getByText('JN0000000001')).toBeInTheDocument();
+    expect(screen.getByText('Picked up by JNE REG')).toBeInTheDocument();
+    expect(screen.getByText('Dago, Kec. Coblong')).toBeInTheDocument();
+    expect(screen.getByText('Kota Bandung, Jawa Barat 40135')).toBeInTheDocument();
+  });
+
+  it('opens tracking from the orders tab', async () => {
+    await open('/shop');
+    await userEvent.click(await screen.findByRole('button', { name: 'Cart' }, { timeout: 4000 }));
+    const drawer = within(screen.getByRole('dialog', { name: 'Cart and orders' }));
+    await userEvent.click(drawer.getByRole('tab', { name: /My orders/ }));
+    const orders = within(screen.getByRole('dialog', { name: 'Cart and orders' }));
+    expect(await orders.findAllByText('Shipped')).toHaveLength(2);
+    await userEvent.click(orders.getByRole('button', { name: 'Track order' }));
+    expect(await screen.findByRole('list', { name: 'Delivery progress' })).toBeInTheDocument();
   });
 });

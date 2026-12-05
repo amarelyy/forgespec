@@ -3,8 +3,10 @@ import { useMatch, useNavigate } from 'react-router';
 import type { ShopOrder } from '../index';
 import { errorText, useSession } from '../workspace/context';
 import { WsIcon } from '../workspace/icons';
-import { Modal } from '../workspace/Modal';
+import { MaxButton, Modal } from '../workspace/Modal';
 import { useStored } from '../workspace/useStored';
+import { MiniTrack, stageLabel } from './track';
+import { AddressDraft, AddressForm, emptyAddress, toPlace } from './Address';
 
 export const SHIPPING = 25_000;
 export const rupiah = (v: number) => `Rp ${Math.round(v).toLocaleString('id-ID')}`;
@@ -13,7 +15,6 @@ const day = (iso: string) => {
   const t = Date.parse(iso);
   return Number.isNaN(t) ? '' : new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 };
-const STATUS: Record<string, string> = { placed: 'Waiting for confirmation' };
 
 /** One configured kit waiting in the cart. Kept in this browser, per user. */
 export interface CartItem {
@@ -204,7 +205,7 @@ export function CartButton() {
                       <strong>
                         <span className="mono">#{o.number}</span> {shop.kitNames.get(o.kit_id) ?? o.kit_id}
                       </strong>
-                      <small className="sh-st">{STATUS[o.status] ?? o.status}</small>
+                      <small className="sh-st">{stageLabel(o)}</small>
                     </span>
                     <b>{rupiah(o.total)}</b>
                   </li>
@@ -237,6 +238,7 @@ function CartDrawer({ tab }: { tab: Tab }) {
   const base = slug ? `/projects/${slug}` : '';
   const [picked, setPicked] = useState<Set<string>>(() => new Set(shop.cart.map((c) => c.id)));
   const [openRow, setOpenRow] = useState<string | null>(null);
+  const [max, setMax] = useState(false);
   const close = () => shop.openDrawer(null);
 
   useEffect(() => {
@@ -253,7 +255,7 @@ function CartDrawer({ tab }: { tab: Tab }) {
   return (
     <div className="sh-drawer-wrap">
       <div className="sh-scrim" onClick={close} aria-hidden="true" />
-      <aside className="sh-drawer" role="dialog" aria-modal="true" aria-label="Cart and orders">
+      <aside className={`sh-drawer${max ? ' is-max' : ''}`} role="dialog" aria-modal="true" aria-label="Cart and orders">
         <header>
           <div className="sh-dtabs" role="tablist" aria-label="Cart and orders">
             <button type="button" role="tab" aria-selected={tab === 'cart'} onClick={() => shop.openDrawer('cart')}>
@@ -263,6 +265,7 @@ function CartDrawer({ tab }: { tab: Tab }) {
               My orders <span>{shop.orders?.length ?? ''}</span>
             </button>
           </div>
+          <MaxButton max={max} onToggle={() => setMax(!max)} what="cart" />
           <button type="button" className="ws-iconbtn" aria-label="Close cart" onClick={close}>
             <WsIcon name="close" />
           </button>
@@ -353,14 +356,18 @@ function CartDrawer({ tab }: { tab: Tab }) {
                     <li key={o.id} className="sh-order">
                       <header>
                         <span className="mono">Order #{o.number}</span>
-                        <span className="sh-st">{STATUS[o.status] ?? o.status}</span>
+                        <span className="sh-st">{stageLabel(o)}</span>
                       </header>
                       <div className="sh-item">
                         <KitArt kit={o.kit_id} size={56} />
                         <div className="sh-item-main">
                           <strong>{shop.kitNames.get(o.kit_id) ?? o.kit_id}</strong>
                           <span className="sh-variant">Placed {day(o.created_at)}</span>
+                          <MiniTrack order={o} />
                         </div>
+                        <button type="button" className="btn btn-primary ws-sm" onClick={() => (close(), navigate(`${base}/shop/orders/${o.id}`))}>
+                          Track order
+                        </button>
                       </div>
                       <Lines lines={shown} />
                       {o.lines.length > 3 && (
@@ -412,7 +419,12 @@ function Lines({ lines }: { lines: { slot: string; name: string; qty: number; pr
 function Checkout({ items, onClose }: { items: CartItem[]; onClose: () => void }) {
   const { api, user } = useSession();
   const shop = useShop();
-  const [form, setForm] = useState({ name: user.name ?? '', phone: '', address: '', note: '' });
+  const navigate = useNavigate();
+  const slug = useMatch('/projects/:slug/*')?.params.slug;
+  const [form, setForm] = useState({ name: user.name ?? '', phone: '', note: '' });
+  const [saved, setSaved] = useStored<AddressDraft>(`fs.address.${user.id}`, emptyAddress());
+  const [addr, setAddr] = useState<AddressDraft>(() => ({ ...emptyAddress(), ...saved }));
+  const place = toPlace(addr);
   const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -427,7 +439,9 @@ function Checkout({ items, onClose }: { items: CartItem[]; onClose: () => void }
     e.preventDefault();
     setBusy(true);
     setError('');
-    const contact = { name: form.name, phone: form.phone, address: form.address, ...(form.note.trim() ? { note: form.note } : {}) };
+    if (!place) return setBusy(false), setError('Finish the shipping address first.');
+    setSaved(addr);
+    const contact = { name: form.name, phone: form.phone, place, ...(form.note.trim() ? { note: form.note } : {}) };
     const placed: ShopOrder[] = [];
     try {
       for (const c of items) {
@@ -463,7 +477,10 @@ function Checkout({ items, onClose }: { items: CartItem[]; onClose: () => void }
           {error && <p className="ws-error" role="alert">Some kits were not ordered: {error} They are still in your cart.</p>}
           <p className="ws-muted">We will contact you on {form.phone} to confirm before anything ships.</p>
           <span className="bp-row">
-            <button type="button" className="btn btn-primary ws-sm" onClick={() => (onClose(), shop.openDrawer('orders'))}>
+            <button type="button" className="btn btn-primary ws-sm" onClick={() => (onClose(), navigate(`${slug ? `/projects/${slug}` : ''}/shop/orders/${done[0]!.id}`))}>
+              {done.length === 1 ? 'Track this order' : `Track #${done[0]!.number}`}
+            </button>
+            <button type="button" className="btn ws-sm" onClick={() => (onClose(), shop.openDrawer('orders'))}>
               See my orders
             </button>
             <button type="button" className="btn ws-sm" onClick={onClose}>
@@ -477,73 +494,78 @@ function Checkout({ items, onClose }: { items: CartItem[]; onClose: () => void }
   const field = (k: keyof typeof form) => ({ value: form[k], onChange: (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value }) });
 
   return (
-    <Modal title="Checkout" onClose={onClose}>
-      <form className="sh-form" onSubmit={submit}>
-        {items.map((c) => (
-          <section key={c.id} className="sh-co-kit">
-            <header>
-              <KitArt kit={c.kit_id} size={34} />
-              <span>
-                <strong>{c.kit_name}</strong>
-                <small>
-                  {c.package_name}
-                  {c.custom && ', customised'}
-                </small>
-              </span>
-              <b>{rupiah(c.subtotal)}</b>
-            </header>
-            <Lines lines={c.lines} />
-          </section>
-        ))}
-        <dl className="sh-money">
-          <dt>Parts</dt>
-          <dd>{rupiah(subtotal)}</dd>
-          <dt>Shipping{items.length > 1 ? ` (${items.length} parcels)` : ''}</dt>
-          <dd>{rupiah(shipping)}</dd>
-          <dt className="sh-total">Total</dt>
-          <dd className="sh-total">{rupiah(subtotal + shipping)}</dd>
-        </dl>
+    <Modal title="Checkout" onClose={onClose} wide>
+      <form className="sh-form sh-co" onSubmit={submit}>
+        <div className="sh-co-col">
+          <h3 className="sh-co-h">Your order</h3>
+          {items.map((c) => (
+            <section key={c.id} className="sh-co-kit">
+              <header>
+                <KitArt kit={c.kit_id} size={34} />
+                <span>
+                  <strong>{c.kit_name}</strong>
+                  <small>
+                    {c.package_name}
+                    {c.custom && ', customised'}
+                  </small>
+                </span>
+                <b>{rupiah(c.subtotal)}</b>
+              </header>
+              <Lines lines={c.lines} />
+            </section>
+          ))}
+          <dl className="sh-money">
+            <dt>Parts</dt>
+            <dd>{rupiah(subtotal)}</dd>
+            <dt>Shipping{items.length > 1 ? ` (${items.length} parcels)` : ''}</dt>
+            <dd>{rupiah(shipping)}</dd>
+            <dt className="sh-total">Total</dt>
+            <dd className="sh-total">{rupiah(subtotal + shipping)}</dd>
+          </dl>
 
-        {issues.length > 0 && (
-          <div className={`sh-warnbox is-${errors.length ? 'error' : 'warning'}`}>
-            <strong>{errors.length ? `${plural(errors.length, 'problem')} not fixed` : `${plural(issues.length, 'warning')} not fixed`}</strong>
-            <ul>
-              {issues.map((i, n) => (
-                <li key={n}>
-                  {items.length > 1 && `${i.kit}: `}
-                  {i.title}
-                </li>
-              ))}
-            </ul>
-            {errors.length > 0 && (
-              <label className="sh-check">
-                <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />I understand these parts may not work together and want to order anyway
-              </label>
-            )}
+          {issues.length > 0 && (
+            <div className={`sh-warnbox is-${errors.length ? 'error' : 'warning'}`}>
+              <strong>{errors.length ? `${plural(errors.length, 'problem')} not fixed` : `${plural(issues.length, 'warning')} not fixed`}</strong>
+              <ul>
+                {issues.map((i, n) => (
+                  <li key={n}>
+                    {items.length > 1 && `${i.kit}: `}
+                    {i.title}
+                  </li>
+                ))}
+              </ul>
+              {errors.length > 0 && (
+                <label className="sh-check">
+                  <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />I understand these parts may not work together and want to order anyway
+                </label>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="sh-co-col">
+          <h3 className="sh-co-h">Deliver to</h3>
+          <div className="sh-addr-grid">
+            <label className="bp-field">
+              Recipient name
+              <input required maxLength={100} autoComplete="name" {...field('name')} />
+            </label>
+            <label className="bp-field">
+              Phone / WhatsApp
+              <input required minLength={6} maxLength={30} inputMode="tel" autoComplete="tel" {...field('phone')} />
+            </label>
           </div>
-        )}
-
-        <label className="bp-field">
-          Name
-          <input required maxLength={100} autoComplete="name" {...field('name')} />
-        </label>
-        <label className="bp-field">
-          Phone / WhatsApp
-          <input required minLength={6} maxLength={30} inputMode="tel" autoComplete="tel" {...field('phone')} />
-        </label>
-        <label className="bp-field">
-          Shipping address
-          <textarea required minLength={5} maxLength={500} rows={3} autoComplete="street-address" {...field('address')} />
-        </label>
-        <label className="bp-field">
-          Note <small className="ws-muted">(optional)</small>
-          <input maxLength={500} {...field('note')} />
-        </label>
-        {error && <p className="ws-error" role="alert">{error}</p>}
-        <p className="ws-muted sh-note">No payment is taken here. We confirm the order with you before it ships.</p>
-        <button type="submit" className="btn btn-primary" disabled={busy || (errors.length > 0 && !sure)}>
-          {busy ? 'Placing order…' : `Place order · ${rupiah(subtotal + shipping)}`}
-        </button>
+          <AddressForm value={addr} onChange={setAddr} />
+          <label className="bp-field">
+            Note for us <small className="ws-muted">(optional)</small>
+            <input maxLength={500} {...field('note')} />
+          </label>
+          {error && <p className="ws-error" role="alert">{error}</p>}
+          <p className="ws-muted sh-note">No payment is taken here. We confirm the order with you before it ships.</p>
+          <button type="submit" className="btn btn-primary" disabled={busy || !place || (errors.length > 0 && !sure)}>
+            {busy ? 'Placing order…' : `Place order · ${rupiah(subtotal + shipping)}`}
+          </button>
+        </div>
       </form>
     </Modal>
   );

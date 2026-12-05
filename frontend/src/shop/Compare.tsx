@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ShopKit as Kit, ShopPart } from '../index';
 import { WsIcon } from '../workspace/icons';
+import { MaxButton } from '../workspace/Modal';
 import { plural, rupiah, SHIPPING } from './cart';
 import { checkCart } from './checks';
 import { fromPackage, Picks, priceOf, samePicks, toCart } from './picks';
@@ -47,6 +48,7 @@ export function Compare({
     return (custom ? [{ key: 'mine', pkg: null, title: 'Your kit', start: mine, picks: mine }, ...pkgs] : pkgs).slice(0, MAX);
   });
   const [onlyDiff, setOnlyDiff] = useState(false);
+  const [max, setMax] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -85,12 +87,13 @@ export function Compare({
   return (
     <div className="cmp-wrap">
       <div className="sh-scrim" onClick={onClose} aria-hidden="true" />
-      <div className="cmp" role="dialog" aria-modal="true" aria-labelledby="cmp-title" tabIndex={-1} ref={ref}>
+      <div className={`cmp${max ? ' is-max' : ''}`} role="dialog" aria-modal="true" aria-labelledby="cmp-title" tabIndex={-1} ref={ref}>
         <header className="cmp-head">
           <div>
             <h2 id="cmp-title">Compare {kit.name} packages</h2>
             <p>Change any part in a column to see what it does to the price, the performance and the checks. Nothing changes on the page until you pick “Use this”.</p>
           </div>
+          <MaxButton max={max} onToggle={() => setMax(!max)} what="comparison" />
           <button type="button" className="ws-iconbtn" aria-label="Close comparison" onClick={onClose}>
             <WsIcon name="close" />
           </button>

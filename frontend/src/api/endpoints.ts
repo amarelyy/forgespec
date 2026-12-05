@@ -4,7 +4,7 @@ import type {
   Component, CustomPartInput, EvaluationSummary, ExportInfo, ExportOptions, ItemPatch, Member, Notification, ParsedQuantity,
   Project, Role, Rule, RuleBuilderMeta, RuleInput, SearchParams, SearchResult, SubAssembly, Template, User, VersionDiff,
   VersionSummary, CollaboratorHit, InvitationStatus, PendingInvitation, SubAssemblyLayout, SubAssemblyLayoutInput,
-  ShopContact, ShopKit, ShopKitSummary, ShopOrder, ShopOrderLine, ShopPart,
+  GeoCity, GeoHit, GeoPlace, GeoVillage, ShopContact, ShopKit, ShopKitSummary, ShopOrder, ShopOrderLine, ShopPart,
 } from './types';
 
 const p = (id: string) => `/projects/${encodeURIComponent(id)}`;
@@ -204,9 +204,19 @@ export function createEndpoints(http: HttpClient) {
     order: (input: { kit_id: string; package_id?: string | null; lines: ShopOrderLine[]; contact: ShopContact; acknowledged: string[] }) =>
       http.post<{ order: ShopOrder }>('/shop/orders', input).then((r) => r.order),
     orders: () => http.get<{ orders: ShopOrder[] }>('/shop/orders').then((r) => r.orders),
+    orderById: (id: string) => http.get<{ order: ShopOrder }>(`/shop/orders/${encodeURIComponent(id)}`).then((r) => r.order),
   };
 
-  return { auth, projects, bom, library, rules, versions, subAssemblies, exports, team, invitations, audit, backups, notifications, shop };
+  /** Indonesian regions down to the village, with postal codes. */
+  const geo = {
+    provinces: () => http.get<{ provinces: GeoPlace[] }>('/geo/provinces').then((r) => r.provinces),
+    cities: (province: string) => http.get<{ cities: GeoCity[] }>(`/geo/provinces/${encodeURIComponent(province)}/cities`).then((r) => r.cities),
+    districts: (city: string) => http.get<{ districts: GeoPlace[] }>(`/geo/cities/${encodeURIComponent(city)}/districts`).then((r) => r.districts),
+    villages: (district: string) => http.get<{ villages: GeoVillage[] }>(`/geo/districts/${encodeURIComponent(district)}/villages`).then((r) => r.villages),
+    search: (q: string) => http.get<{ results: GeoHit[] }>(`/geo/search?q=${encodeURIComponent(q)}`).then((r) => r.results),
+  };
+
+  return { auth, projects, bom, library, rules, versions, subAssemblies, exports, team, invitations, audit, backups, notifications, shop, geo };
 }
 
 export type ForgeSpecEndpoints = ReturnType<typeof createEndpoints>;

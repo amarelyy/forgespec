@@ -480,11 +480,59 @@ export interface ShopOrderLine {
   qty: number;
 }
 
+/** A structured address. In Indonesia it is pinned to a village; the server fills in the names. */
+export interface ShopPlace {
+  /** ISO 3166 code, e.g. "ID". */
+  country: string;
+  street: string;
+  /** Block, RT/RW, landmark. */
+  detail?: string;
+  village_id?: string;
+  province?: string;
+  city?: string;
+  district?: string;
+  village?: string;
+  postal_code: string;
+}
+
 export interface ShopContact {
   name: string;
   phone: string;
-  address: string;
+  /** One line; the server writes it from `place` when one is sent. */
+  address?: string;
+  place?: ShopPlace;
   note?: string;
+}
+
+export type ShopStage = 'placed' | 'confirmed' | 'packed' | 'shipped' | 'delivered' | 'cancelled';
+
+export interface ShopTracking {
+  stage: ShopStage;
+  /** No warehouse updates yet: the stages follow the order's age. */
+  simulated: boolean;
+  steps: { id: Exclude<ShopStage, 'cancelled'>; label: string; detail: string; at: string | null }[];
+  /** Newest first. */
+  events: { at: string; text: string; place?: string }[];
+  courier: string | null;
+  resi: string | null;
+  eta: string | null;
+}
+
+export interface GeoPlace {
+  id: string;
+  name: string;
+}
+export interface GeoCity extends GeoPlace {
+  kind: string;
+}
+export interface GeoVillage extends GeoPlace {
+  postal: string;
+}
+export interface GeoHit {
+  province: GeoPlace;
+  city: GeoCity;
+  district: GeoPlace;
+  village: GeoVillage;
 }
 
 export interface ShopOrder {
@@ -500,4 +548,5 @@ export interface ShopOrder {
   acknowledged: string[];
   status: string;
   created_at: string;
+  tracking: ShopTracking;
 }

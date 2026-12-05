@@ -14,6 +14,7 @@ import { SubAssemblies } from './SubAssemblies';
 import { Compatibility } from './Compatibility';
 import { ExportPage } from './ExportPage';
 import { Workspace } from './Workspace';
+import { ShopOrderPage } from '../shop/Order';
 import { ShopHome, ShopKit } from '../shop/Shop';
 import { ShopProvider } from '../shop/cart';
 import '@xyflow/react/dist/style.css';
@@ -55,6 +56,7 @@ export default function WorkspaceRoutes() {
           <Route path="rules" element={<Compatibility />} />
           <Route path="shop" element={<ShopHome />} />
           <Route path="shop/:kit" element={<ShopKit />} />
+          <Route path="shop/orders/:id" element={<ShopOrderPage />} />
           <Route path="settings" element={<Settings />} />
           <Route path="projects/:slug" element={<ProjectGate />}>
             <Route index element={<Navigate to="bom" replace />} />
@@ -67,6 +69,7 @@ export default function WorkspaceRoutes() {
             <Route path="rules" element={<Compatibility />} />
             <Route path="shop" element={<ShopHome />} />
             <Route path="shop/:kit" element={<ShopKit />} />
+            <Route path="shop/orders/:id" element={<ShopOrderPage />} />
             <Route path="settings" element={<Settings />} />
           </Route>
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
