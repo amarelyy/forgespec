@@ -126,6 +126,17 @@ export function SiteNav({ signedIn, onNeedLogin, onLibrary, onEnterWorkspace }: 
             </button>
           </li>
         ))}
+        <li>
+          {/* No submenu: the shop is one page, kits for whole projects. */}
+          <button
+            type="button"
+            className="sn-top"
+            onPointerEnter={() => openMenu(null)}
+            onClick={() => (openMenu(null), signedIn && onEnterWorkspace ? onEnterWorkspace('/shop') : onNeedLogin('Sign in to shop for kits.'))}
+          >
+            Shop
+          </button>
+        </li>
       </ul>
 
       {menus.map((m) => (

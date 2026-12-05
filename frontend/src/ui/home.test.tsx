@@ -284,6 +284,16 @@ describe('header navigation', () => {
   });
 });
 
+describe('shop link', () => {
+  it('sits next to Component Library and asks guests to sign in', async () => {
+    render(<App api={fakeApi(vi.fn())} />);
+    const tabs = within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('button').map((b) => b.textContent);
+    expect(tabs.slice(0, 3)).toEqual(['Dashboard', 'Component Library', 'Shop']);
+    await userEvent.setup().click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('button', { name: 'Shop' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Sign in to shop for kits.');
+  });
+});
+
 describe('hero', () => {
   it('has an Enter Workspace button that asks guests to sign in', async () => {
     render(<App api={fakeApi(vi.fn())} />);
