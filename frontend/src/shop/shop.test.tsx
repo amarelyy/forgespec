@@ -25,7 +25,7 @@ vi.mock('../ui/api', () => ({
         const ids = new Set(kit.slots.flatMap((s) => s.options));
         return { kit, parts: PARTS.filter((p) => ids.has(p.id)), shipping: 25000 };
       },
-      orders: async () => [],
+      orders: async () => [{ id: 'o0', number: 1000, kit_id: 'line-follower', package_id: 'classic', lines: [{ slot: 'mcu', part_id: 'mcu-nano', name: 'Arduino Nano compatible', qty: 1, price: 55000 }], contact: {}, subtotal: 55000, shipping: 25000, total: 80000, acknowledged: [], status: 'placed', created_at: '2026-12-01T00:00:00Z' }],
       order: state.order,
     },
   },
@@ -74,13 +74,45 @@ describe('shop', () => {
     expect(screen.getByText(/customised/)).toBeInTheDocument();
   });
 
-  it('removes a part and checks out without it', async () => {
+  it('adds kits to the cart, peeks at it on hover, and checks out from the drawer', async () => {
+    localStorage.clear();
+    await open('/shop/line-follower');
+    await userEvent.click(await screen.findByRole('button', { name: /Add to cart/ }, { timeout: 4000 }));
+    expect(screen.getByText('Added to your cart.')).toBeInTheDocument();
+    const cartBtn = screen.getByRole('button', { name: 'Cart, 1 kit' });
+
+    await userEvent.hover(cartBtn);
+    const peek = within(await screen.findByRole('region', { name: 'Cart preview' }));
+    expect(peek.getByText('Classic IR')).toBeInTheDocument();
+    expect(await peek.findByText('#1000')).toBeInTheDocument();
+
+    await userEvent.click(cartBtn);
+    const drawer = within(screen.getByRole('dialog', { name: 'Cart and orders' }));
+    await userEvent.click(drawer.getByRole('button', { name: /Show \d+ parts/ }));
+    expect(drawer.getByText('Arduino Nano compatible (ATmega328P)')).toBeInTheDocument();
+    await userEvent.click(drawer.getByRole('tab', { name: /My orders/ }));
+    expect(within(screen.getByRole('dialog', { name: 'Cart and orders' })).getByText('Order #1000')).toBeInTheDocument();
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Cart and orders' })).getByRole('tab', { name: /Cart/ }));
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Cart and orders' })).getByRole('button', { name: 'Checkout (1)' }));
+
+    const dialog = within(await screen.findByRole('dialog', { name: 'Checkout' }));
+    await userEvent.type(dialog.getByLabelText('Phone / WhatsApp'), '0812345678');
+    await userEvent.type(dialog.getByLabelText('Shipping address'), 'Jl. Merdeka 1, Bandung');
+    state.order.mockClear();
+    await userEvent.click(dialog.getByRole('button', { name: /Place order/ }));
+    await waitFor(() => expect(state.order).toHaveBeenCalledTimes(1));
+    expect(state.order.mock.calls[0]![0]).toMatchObject({ kit_id: 'line-follower', package_id: 'classic' });
+    expect(await screen.findByRole('button', { name: 'Cart' })).toBeInTheDocument();
+  });
+
+  it('removes a part and buys it now without it', async () => {
     await open('/shop/mini-drone');
     const cam = within(await screen.findByRole('listitem', { name: 'FPV camera' }, { timeout: 4000 }));
     await userEvent.click(cam.getByRole('button', { name: 'Remove FPV camera' }));
     expect(cam.getByRole('button', { name: 'Add back' })).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: /^Checkout/ }));
+    state.order.mockClear();
+    await userEvent.click(screen.getByRole('button', { name: 'Buy now' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Checkout' }));
     await userEvent.type(dialog.getByLabelText('Phone / WhatsApp'), '0812345678');
     await userEvent.type(dialog.getByLabelText('Shipping address'), 'Jl. Merdeka 1, Bandung');

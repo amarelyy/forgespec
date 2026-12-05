@@ -15,6 +15,7 @@ import { Compatibility } from './Compatibility';
 import { ExportPage } from './ExportPage';
 import { Workspace } from './Workspace';
 import { ShopHome, ShopKit } from '../shop/Shop';
+import { ShopProvider } from '../shop/cart';
 import '@xyflow/react/dist/style.css';
 import './workspace.css';
 
@@ -46,6 +47,7 @@ export default function WorkspaceRoutes() {
   return (
     <SessionContext.Provider value={{ api, user, setUser, logout }}>
       <ProjectsProvider>
+      <ShopProvider>
       <Routes>
         <Route element={<Shell />}>
           <Route path="dashboard" element={<Dashboard />} />
@@ -70,6 +72,7 @@ export default function WorkspaceRoutes() {
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Route>
       </Routes>
+      </ShopProvider>
       </ProjectsProvider>
     </SessionContext.Provider>
   );

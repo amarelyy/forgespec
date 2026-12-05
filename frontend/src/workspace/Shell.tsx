@@ -4,6 +4,7 @@ import { LogoMark } from '../ui/Sprite';
 import { WsIcon, WsIconName } from './icons';
 import { useProjects } from './projects';
 import { NotificationBell, UserMenu } from './TopMenus';
+import { CartButton } from '../shop/cart';
 
 export interface ShellContext {
   /** Slot in the top bar where a page can place its own actions. */
@@ -31,6 +32,7 @@ export function Shell() {
   const projectId = project?.id;
   const onChecks = !!useMatch('/projects/:slug/compatibility'); // the same page as Rules
   const bare = !!useMatch('/settings'); // Profile settings is a plain page: no sidebar
+  const inShop = !!useMatch('/shop/*') || !!useMatch('/projects/:slug/shop/*');
   const [actions, setActions] = useState<HTMLElement | null>(null);
 
   const base = project ? path(project) : '';
@@ -56,6 +58,7 @@ export function Shell() {
           <WsIcon name="info" />
           <span>Get to know us</span>
         </Link>
+        {inShop && <CartButton />}
         <NotificationBell />
         <UserMenu projectPath={project ? path(project) : undefined} />
       </header>

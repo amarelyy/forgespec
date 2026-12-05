@@ -1,18 +1,14 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router';
-import type { ShopKit as Kit, ShopKitSummary, ShopOrder, ShopPart } from '../index';
+import { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import type { ShopKit as Kit, ShopKitSummary, ShopPart } from '../index';
 import { errorText, useSession } from '../workspace/context';
 import { WsIcon } from '../workspace/icons';
-import { Modal } from '../workspace/Modal';
+import { useStored } from '../workspace/useStored';
+import { CartItem, KitArt, plural, rupiah, SHIPPING, useShop } from './cart';
 import { Cart, checkCart, Fix, Issue, quickFix } from './checks';
 
-export const rupiah = (v: number) => `Rp ${Math.round(v).toLocaleString('id-ID')}`;
+export { rupiah };
 const signed = (v: number) => (v === 0 ? 'same price' : `${v > 0 ? '+' : '−'}${rupiah(Math.abs(v))}`);
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const day = (iso: string) => {
-  const t = Date.parse(iso);
-  return Number.isNaN(t) ? '' : new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-};
 
 /** The specs worth showing on a part, in plain words. */
 const SPECS: [string, (v: number) => string][] = [
@@ -31,28 +27,24 @@ const chips = (p: ShopPart) =>
   SPECS.filter(([k]) => p.specs[k]).slice(0, 4).map(([k, f]) => f(p.specs[k]!));
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Shop front: kits and your orders
+// Shop front
 // ---------------------------------------------------------------------------------------------------------------------
 
 export function ShopHome() {
   const { api } = useSession();
   const [kits, setKits] = useState<ShopKitSummary[] | null>(null);
-  const [orders, setOrders] = useState<ShopOrder[]>([]);
   const [error, setError] = useState('');
 
   useEffect(() => {
     api.shop.kits().then(setKits, (e) => setError(errorText(e)));
-    api.shop.orders().then(setOrders, () => undefined);
   }, [api]);
-
-  const names = new Map((kits ?? []).map((k) => [k.id, k.name]));
 
   return (
     <section className="ws-page sh-page">
       <header className="rl-hero">
         <div>
           <h1>Shop</h1>
-          <p className="ws-muted">Kits with every part a project needs. Start from a package, swap or remove any part, and ForgeSpec checks that what you order works together.</p>
+          <p className="sh-lead">Kits with every part a project needs. Pick a package, swap or remove any part, and ForgeSpec checks that what you order works together.</p>
         </div>
       </header>
 
@@ -64,19 +56,21 @@ export function ShopHome() {
           {kits.map((k) => (
             <li key={k.id}>
               <Link to={k.id} className="sh-kit">
-                <span className="sh-kit-art" aria-hidden="true" data-kit={k.id} />
+                <span className="sh-kit-art">
+                  <KitArt kit={k.id} size={88} />
+                </span>
                 <span className="sh-tags">
                   {k.tags.map((t) => (
                     <span key={t}>{t}</span>
                   ))}
                 </span>
                 <strong>{k.name}</strong>
-                <span className="ws-muted">{k.tagline}</span>
+                <span className="sh-kit-line">{k.tagline}</span>
                 <span className="sh-kit-foot">
                   <span>
                     from <b>{rupiah(k.from_price)}</b>
                   </span>
-                  <span className="ws-muted">
+                  <span className="sh-kit-meta">
                     {plural(k.packages, 'package')}
                     {k.house && ' · ForgeSpec-made option'}
                   </span>
@@ -86,46 +80,12 @@ export function ShopHome() {
           ))}
         </ul>
       )}
-
-      <section className="sh-orders" aria-label="Your orders">
-        <h2>Your orders</h2>
-        {orders.length ? (
-          <table className="sh-table">
-            <thead>
-              <tr>
-                <th>Order</th>
-                <th>Kit</th>
-                <th>Items</th>
-                <th>Total</th>
-                <th>Status</th>
-                <th>Placed</th>
-              </tr>
-            </thead>
-            <tbody>
-              {orders.map((o) => (
-                <tr key={o.id}>
-                  <td className="mono">#{o.number}</td>
-                  <td>{names.get(o.kit_id) ?? o.kit_id}</td>
-                  <td>{plural(o.lines.reduce((s, l) => s + l.qty, 0), 'part')}</td>
-                  <td>{rupiah(o.total)}</td>
-                  <td>
-                    <span className="sh-status">{o.status === 'placed' ? 'Waiting for confirmation' : o.status}</span>
-                  </td>
-                  <td>{day(o.created_at)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : (
-          <p className="ws-muted">No orders yet.</p>
-        )}
-      </section>
     </section>
   );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// One kit: pick a package, then tweak it
+// One kit
 // ---------------------------------------------------------------------------------------------------------------------
 
 interface Pick {
@@ -141,37 +101,70 @@ const fromPackage = (kit: Kit, pkgId: string): Picks => {
   return Object.fromEntries(kit.slots.map((s) => [s.id, { part: pkg.picks[s.id] ?? s.options[0]!, qty: s.qty, off: !pkg.picks[s.id] }]));
 };
 
+const fromCart = (kit: Kit, item: CartItem): Picks => {
+  const base = fromPackage(kit, item.package_id);
+  return Object.fromEntries(
+    kit.slots.map((s) => {
+      const l = item.lines.find((x) => x.slot === s.id);
+      return [s.id, l ? { part: l.part_id, qty: l.qty, off: false } : { ...base[s.id]!, off: true }];
+    }),
+  );
+};
+
 const toCart = (kit: Kit, parts: Map<string, ShopPart>, picks: Picks): Cart =>
   Object.fromEntries(kit.slots.map((s) => [s.id, picks[s.id]!.off ? undefined : { part: parts.get(picks[s.id]!.part)!, qty: picks[s.id]!.qty }]));
 
 const priceOf = (parts: Map<string, ShopPart>, picks: Picks) =>
   Object.values(picks).reduce((sum, p) => sum + (p.off ? 0 : parts.get(p.part)!.price * p.qty), 0);
 
+const SIDE_MIN = 320;
+const SIDE_MAX = 620;
+const SIDE_DEFAULT = 400;
+
 export function ShopKit() {
   const { kit: kitId = '' } = useParams();
   const { api } = useSession();
-  const [data, setData] = useState<{ kit: Kit; parts: Map<string, ShopPart>; shipping: number } | null>(null);
+  const shop = useShop();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const editing = (location.state as { edit?: CartItem } | null)?.edit;
+  const [data, setData] = useState<{ kit: Kit; parts: Map<string, ShopPart> } | null>(null);
   const [error, setError] = useState('');
   const [pkgId, setPkgId] = useState('');
   const [picks, setPicks] = useState<Picks>({});
   const [custom, setCustom] = useState(false);
+  const [editId, setEditId] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [alert, setAlert] = useState<Issue[]>([]);
   const [undo, setUndo] = useState<{ label: string; pkgId: string; picks: Picks; custom: boolean } | null>(null);
-  const [checkout, setCheckout] = useState(false);
+  const [added, setAdded] = useState('');
+  const [side, setSide] = useStored('fs.shopside', SIDE_DEFAULT);
+  const layoutRef = useRef<HTMLDivElement>(null);
+  const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
     setData(null);
     api.shop.kit(kitId).then(
       (r) => {
-        setData({ kit: r.kit, parts: new Map(r.parts.map((p) => [p.id, p])), shipping: r.shipping });
-        setPkgId(r.kit.packages[0]!.id);
-        setPicks(fromPackage(r.kit, r.kit.packages[0]!.id));
+        setData({ kit: r.kit, parts: new Map(r.parts.map((p) => [p.id, p])) });
+        if (editing && editing.kit_id === r.kit.id) {
+          setPkgId(editing.package_id);
+          setPicks(fromCart(r.kit, editing));
+          setCustom(editing.custom);
+          setEditId(editing.id);
+        } else {
+          setPkgId(r.kit.packages[0]!.id);
+          setPicks(fromPackage(r.kit, r.kit.packages[0]!.id));
+          setCustom(false);
+          setEditId(null);
+        }
       },
       (e) => setError(errorText(e)),
     );
-  }, [api, kitId]);
+    // Only a new kit, or a new cart item to edit, reloads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [api, kitId, editing?.id]);
 
   const kit = data?.kit;
   const parts = data?.parts;
@@ -195,7 +188,15 @@ export function ShopKit() {
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  if (error) return <section className="ws-page"><p className="ws-error" role="alert">{error}</p><Link to=".." relative="path">Back to the shop</Link></section>;
+  if (error)
+    return (
+      <section className="ws-page">
+        <p className="ws-error" role="alert">{error}</p>
+        <Link to=".." relative="path">
+          Back to the shop
+        </Link>
+      </section>
+    );
   if (!kit || !parts) return <p className="ws-wait">Loading kit…</p>;
 
   /** Every change of the cart goes through here, so new problems pop up the moment they appear. */
@@ -211,6 +212,7 @@ export function ShopKit() {
     setPicks(next);
     setCustom(true);
     setUndo(null);
+    setAdded('');
   };
   const set = (slot: string, patch: Partial<Pick>) => edit({ ...picks, [slot]: { ...picks[slot]!, ...patch } });
   const applyFix = (fix: Fix) => {
@@ -232,6 +234,7 @@ export function ShopKit() {
     setDismissed(new Set());
     setAlert([]);
     setOpen(null);
+    setAdded('');
   };
   const restore = () => {
     if (!undo) return;
@@ -248,167 +251,244 @@ export function ShopKit() {
   for (const i of result.issues) for (const s of i.slots) if (flagged.get(s) !== 'error') flagged.set(s, i.severity);
   const errors = result.issues.filter((i) => i.severity === 'error').length;
 
+  const asItem = (): CartItem => ({
+    id: editId ?? `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+    kit_id: kit.id,
+    kit_name: kit.name,
+    package_id: pkg.id,
+    package_name: pkg.name,
+    custom,
+    lines: kit.slots
+      .filter((s) => !picks[s.id]!.off)
+      .map((s) => {
+        const p = parts.get(picks[s.id]!.part)!;
+        return { slot: s.id, label: s.label, part_id: p.id, name: p.name, qty: picks[s.id]!.qty, price: p.price };
+      }),
+    subtotal,
+    issues: result.issues.map((i) => ({ title: i.title, severity: i.severity })),
+    added_at: new Date().toISOString(),
+  });
+  const addToCart = () => {
+    shop.put(asItem());
+    setAdded(editId ? 'Cart updated.' : 'Added to your cart.');
+    if (editId) {
+      setEditId(null);
+      navigate('.', { replace: true, state: null });
+    }
+  };
+
+  // The divider between the parts and the summary: drag it, or use the arrow keys on it.
+  const clamp = (w: number) => Math.round(Math.min(SIDE_MAX, Math.max(SIDE_MIN, w)));
+  const startDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const box = layoutRef.current!.getBoundingClientRect();
+    setDragging(true);
+    const move = (ev: PointerEvent) => setSide(clamp(box.right - ev.clientX - 8));
+    const up = () => {
+      setDragging(false);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  const keyDrag = (e: ReactKeyboardEvent) => {
+    const step = e.shiftKey ? 60 : 20;
+    if (e.key === 'ArrowLeft') setSide((w) => clamp(w + step));
+    else if (e.key === 'ArrowRight') setSide((w) => clamp(w - step));
+    else if (e.key === 'Home') setSide(SIDE_MAX);
+    else if (e.key === 'End') setSide(SIDE_MIN);
+    else return;
+    e.preventDefault();
+  };
+
   return (
     <section className="ws-page sh-page sh-kitpage">
       <nav className="sh-crumbs" aria-label="Breadcrumb">
-        <Link to=".." relative="path">Shop</Link>
+        <Link to=".." relative="path">
+          Shop
+        </Link>
         <span aria-hidden="true">/</span>
         <span>{kit.name}</span>
       </nav>
-      <header className="rl-hero">
+      <header className="sh-kithead">
+        <KitArt kit={kit.id} size={64} />
         <div>
           <h1>{kit.name}</h1>
-          <p className="ws-muted">{kit.description}</p>
+          <p>{kit.description}</p>
         </div>
       </header>
 
-      <div className="sh-layout">
+      <div className={`sh-layout${dragging ? ' is-dragging' : ''}`} ref={layoutRef} style={{ ['--side' as string]: `${side}px` }}>
         <div className="sh-build">
-          <section aria-label="Packages">
-            <h2 className="sh-h">1. Start from a package</h2>
-            <div className="sh-packages">
-              {kit.packages.map((p) => {
-                const on = p.id === pkgId;
-                return (
-                  <button key={p.id} type="button" className={`sh-pkg${on ? ' is-on' : ''}`} aria-pressed={on} onClick={() => choosePackage(p.id)}>
+          <div className="sh-packages" role="group" aria-label="Packages">
+            {kit.packages.map((p) => {
+              const on = p.id === pkgId;
+              return (
+                <button key={p.id} type="button" className={`sh-pkg${on ? ' is-on' : ''}`} aria-pressed={on} onClick={() => choosePackage(p.id)}>
+                  <span className="sh-pkg-top">
+                    <span className="sh-radio" aria-hidden="true" />
                     {p.badge && <span className="sh-house">{p.badge}</span>}
-                    <strong>{p.name}</strong>
-                    <span className="ws-muted">{p.summary}</span>
-                    <b>{on && custom ? 'Customised' : rupiah(priceOf(parts, fromPackage(kit, p.id)))}</b>
+                  </span>
+                  <strong>{p.name}</strong>
+                  <span className="sh-pkg-sum">{p.summary}</span>
+                  <b>{on && custom ? 'Customised' : rupiah(priceOf(parts, fromPackage(kit, p.id)))}</b>
+                </button>
+              );
+            })}
+          </div>
+          {undo && (
+            <p className="sa-notice" role="status">
+              <span>Switched to {pkg.name}.</span>
+              <button type="button" className="ws-link" onClick={restore}>
+                Undo, back to {undo.label}
+              </button>
+            </p>
+          )}
+          {editId && <p className="sh-editing">Editing a kit from your cart. Save it with “Update cart”.</p>}
+
+          <ul className="sh-rows" aria-label="Parts">
+            {kit.slots.map((s) => {
+              const pick = picks[s.id]!;
+              const part = parts.get(pick.part)!;
+              const flag = flagged.get(s.id);
+              const isOpen = open === s.id;
+              const neverPicked = pick.off && !pkg.picks[s.id] && !custom;
+              return (
+                <li key={s.id} className={`sh-row${pick.off ? ' is-off' : ''}${flag ? ` is-${flag}` : ''}`} aria-label={s.label}>
+                  <div className="sh-row-main">
+                    <span className="sh-slot">
+                      {s.label}
+                      {!s.required && <small>optional</small>}
+                    </span>
+                    {pick.off ? (
+                      <span className="sh-out">{neverPicked ? 'Not in this package' : `Removed: ${part.name}`}</span>
+                    ) : (
+                      <>
+                        <strong>
+                          {part.name}
+                          {part.house && <span className="sh-house">ForgeSpec-made</span>}
+                        </strong>
+                        <span className="sh-blurb">{part.blurb}</span>
+                        <span className="sh-chips">
+                          {chips(part).map((c) => (
+                            <span key={c}>{c}</span>
+                          ))}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  <div className="sh-row-side">
+                    {pick.off ? (
+                      <button type="button" className="btn ws-sm" onClick={() => set(s.id, { off: false })}>
+                        {neverPicked ? 'Add' : 'Add back'}
+                      </button>
+                    ) : (
+                      <>
+                        <b className="sh-price">{rupiah(part.price * pick.qty)}</b>
+                        <span className="sh-qty" role="group" aria-label={`How many: ${s.label}`}>
+                          <button type="button" aria-label={`One less ${s.label}`} disabled={pick.qty <= 1} onClick={() => set(s.id, { qty: pick.qty - 1 })}>
+                            −
+                          </button>
+                          <output aria-live="polite">{pick.qty}</output>
+                          <button type="button" aria-label={`One more ${s.label}`} disabled={pick.qty >= 20} onClick={() => set(s.id, { qty: pick.qty + 1 })}>
+                            +
+                          </button>
+                        </span>
+                      </>
+                    )}
+                    <span className="sh-acts">
+                      {s.options.length > 1 && (
+                        <button type="button" className="btn ws-sm" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : s.id)}>
+                          {isOpen ? 'Close' : pick.off ? 'Choose' : 'Swap'}
+                        </button>
+                      )}
+                      {!pick.off && (
+                        <button type="button" className="btn ws-sm ws-danger" aria-label={`Remove ${s.label}`} onClick={() => (set(s.id, { off: true }), setOpen(null))}>
+                          Remove
+                        </button>
+                      )}
+                    </span>
+                  </div>
+                  {isOpen && (
+                    <Options
+                      kit={kit}
+                      parts={parts}
+                      picks={picks}
+                      slot={s.id}
+                      current={result.issues}
+                      onPick={(id) => (edit({ ...picks, [s.id]: { ...pick, part: id, off: false } }), setOpen(null))}
+                    />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+
+        <div
+          className="sh-split"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize the summary"
+          aria-valuemin={SIDE_MIN}
+          aria-valuemax={SIDE_MAX}
+          aria-valuenow={side}
+          tabIndex={0}
+          onPointerDown={startDrag}
+          onKeyDown={keyDrag}
+          onDoubleClick={() => setSide(SIDE_DEFAULT)}
+          title="Drag to resize, double-click to reset"
+        >
+          <span />
+        </div>
+
+        <div className="sh-side">
+          <section className="sh-box sh-buy" aria-label="Order summary">
+            <h2>Your kit</h2>
+            <p className="sh-from">
+              {pkg.name}
+              {custom && (
+                <>
+                  {' '}· customised{' '}
+                  <button type="button" className="ws-link" onClick={() => choosePackage(pkgId)}>
+                    Reset
                   </button>
-                );
-              })}
+                </>
+              )}
+            </p>
+            <dl className="sh-money">
+              <dt>{plural(count, 'part')}</dt>
+              <dd>{rupiah(subtotal)}</dd>
+              <dt>Shipping</dt>
+              <dd>{rupiah(SHIPPING)}</dd>
+              <dt className="sh-total">Total</dt>
+              <dd className="sh-total">{rupiah(subtotal + SHIPPING)}</dd>
+            </dl>
+            <div className="sh-buttons">
+              <button type="button" className="btn" disabled={!count} onClick={addToCart}>
+                <WsIcon name="cart" />
+                {editId ? 'Update cart' : 'Add to cart'}
+              </button>
+              <button type="button" className="btn btn-primary" disabled={!count} onClick={() => shop.checkout([asItem()])}>
+                Buy now
+              </button>
             </div>
-            {undo && (
-              <p className="sa-notice" role="status">
-                <span>Switched to {pkg.name}.</span>
-                <button type="button" className="ws-link" onClick={restore}>
-                  Undo, back to {undo.label}
+            {added && (
+              <p className="sh-added" role="status">
+                <span>{added}</span>
+                <button type="button" className="ws-link" onClick={() => shop.openDrawer('cart')}>
+                  View cart ({shop.cart.length})
                 </button>
               </p>
             )}
+            {errors > 0 && <p className="sh-note">You can still order; you will be asked to confirm the {plural(errors, 'problem')} first.</p>}
           </section>
 
-          <section aria-label="Parts">
-            <h2 className="sh-h">2. Make it yours</h2>
-            <p className="ws-muted sh-sub">Swap a part for a faster or cheaper one, change how many, or remove what you already have.</p>
-            <ul className="sh-rows">
-              {kit.slots.map((s) => {
-                const pick = picks[s.id]!;
-                const part = parts.get(pick.part)!;
-                const flag = flagged.get(s.id);
-                const isOpen = open === s.id;
-                const neverPicked = pick.off && !pkg.picks[s.id] && !custom;
-                return (
-                  <li key={s.id} className={`sh-row${pick.off ? ' is-off' : ''}${flag ? ` is-${flag}` : ''}`} aria-label={s.label}>
-                    <div className="sh-row-main">
-                      <span className="sh-slot">
-                        {s.label}
-                        {!s.required && <small>optional</small>}
-                      </span>
-                      {pick.off ? (
-                        <span className="sh-out">{neverPicked ? 'Not in this package' : `Removed: ${part.name}`}</span>
-                      ) : (
-                        <>
-                          <strong>
-                            {part.name}
-                            {part.house && <span className="sh-house">ForgeSpec-made</span>}
-                          </strong>
-                          <span className="ws-muted">{part.blurb}</span>
-                          <span className="sh-chips">
-                            {chips(part).map((c) => (
-                              <span key={c}>{c}</span>
-                            ))}
-                          </span>
-                        </>
-                      )}
-                    </div>
-                    <div className="sh-row-side">
-                      {pick.off ? (
-                        <button type="button" className="btn ws-sm" onClick={() => set(s.id, { off: false })}>
-                          {neverPicked ? `Add ${part.name.split(' ').slice(0, 3).join(' ')}` : 'Add back'}
-                        </button>
-                      ) : (
-                        <>
-                          <span className="sh-qty" role="group" aria-label={`How many: ${s.label}`}>
-                            <button type="button" aria-label={`One less ${s.label}`} disabled={pick.qty <= 1} onClick={() => set(s.id, { qty: pick.qty - 1 })}>
-                              −
-                            </button>
-                            <output aria-live="polite">{pick.qty}</output>
-                            <button type="button" aria-label={`One more ${s.label}`} disabled={pick.qty >= 20} onClick={() => set(s.id, { qty: pick.qty + 1 })}>
-                              +
-                            </button>
-                          </span>
-                          <b className="sh-price">{rupiah(part.price * pick.qty)}</b>
-                        </>
-                      )}
-                      <span className="sh-acts">
-                        {s.options.length > 1 && (
-                          <button type="button" className="btn ws-sm" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : s.id)}>
-                            {isOpen ? 'Close' : pick.off ? 'Choose' : 'Swap'}
-                          </button>
-                        )}
-                        {!pick.off && (
-                          <button type="button" className="btn ws-sm ws-danger" aria-label={`Remove ${s.label}`} onClick={() => (set(s.id, { off: true }), setOpen(null))}>
-                            Remove
-                          </button>
-                        )}
-                      </span>
-                    </div>
-                    {isOpen && (
-                      <Options
-                        kit={kit}
-                        parts={parts}
-                        picks={picks}
-                        slot={s.id}
-                        current={result.issues}
-                        onPick={(id) => (edit({ ...picks, [s.id]: { ...pick, part: id, off: false } }), setOpen(null))}
-                      />
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        </div>
-
-        <aside className="sh-summary" aria-label="Order summary">
-          <h2>Your kit</h2>
-          <p className="sh-from">
-            {pkg.name}
-            {custom && (
-              <>
-                {' '}· customised{' '}
-                <button type="button" className="ws-link" onClick={() => choosePackage(pkgId)}>
-                  Reset
-                </button>
-              </>
-            )}
-          </p>
-          <dl className="sh-money">
-            <dt>{plural(count, 'part')}</dt>
-            <dd>{rupiah(subtotal)}</dd>
-            <dt>Shipping</dt>
-            <dd>{rupiah(data.shipping)}</dd>
-            <dt className="sh-total">Total</dt>
-            <dd className="sh-total">{rupiah(subtotal + data.shipping)}</dd>
-          </dl>
-
-          {result.stats.length > 0 && (
-            <dl className="sh-stats" aria-label="How it will perform">
-              {result.stats.map((s) => (
-                <div key={s.label} className={s.tone ? `is-${s.tone}` : ''}>
-                  <dt>{s.label}</dt>
-                  <dd>{s.value}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-
-          <section className="sh-checks" aria-label="Checks">
-            <h3>
-              Checks <span>{result.issues.length ? `${result.issues.length} to look at` : 'all clear'}</span>
-            </h3>
+          <section className="sh-box sh-checks" aria-label="Checks">
+            <h2>
+              Checks <span className={result.issues.length ? (errors ? 'is-error' : 'is-warning') : 'is-ok'}>{result.issues.length ? `${result.issues.length} to look at` : 'All clear'}</span>
+            </h2>
             {result.issues.length ? (
               <ul>
                 {result.issues.map((i) => {
@@ -427,26 +507,23 @@ export function ShopKit() {
             )}
           </section>
 
-          <button type="button" className="btn btn-primary sh-checkout" disabled={!count} onClick={() => setCheckout(true)}>
-            Checkout · {rupiah(subtotal + data.shipping)}
-          </button>
-          {errors > 0 && <p className="ws-muted sh-note">You can still order; you will be asked to confirm the {plural(errors, 'problem')} first.</p>}
-        </aside>
+          {result.stats.length > 0 && (
+            <section className="sh-box" aria-label="Performance">
+              <h2>Performance</h2>
+              <dl className="sh-stats">
+                {result.stats.map((s) => (
+                  <div key={s.label} className={s.tone ? `is-${s.tone}` : ''}>
+                    <dt>{s.label}</dt>
+                    <dd>{s.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          )}
+        </div>
       </div>
 
-      {alert.length > 0 && !checkout && <CheckAlert issues={alert} fixes={fixes} onFix={applyFix} onDismiss={() => dismiss(alert.map((i) => i.id))} />}
-
-      {checkout && (
-        <Checkout
-          kit={kit}
-          pkgId={custom ? null : pkgId}
-          picks={picks}
-          parts={parts}
-          shipping={data.shipping}
-          issues={result.issues}
-          onClose={() => setCheckout(false)}
-        />
-      )}
+      {alert.length > 0 && <CheckAlert issues={alert} fixes={fixes} onFix={applyFix} onDismiss={() => dismiss(alert.map((i) => i.id))} />}
     </section>
   );
 }
@@ -480,10 +557,10 @@ function Options({ kit, parts, picks, slot, current, onPick }: { kit: Kit; parts
           <button key={id} type="button" role="radio" aria-checked={on} className={on ? 'is-on' : ''} onClick={() => onPick(id)}>
             <span className="sh-opt-head">
               <strong>{p.name}</strong>
-              {p.house && <span className="sh-house">ForgeSpec-made</span>}
               <b>{on ? 'Selected' : signed(p.price * pick.qty - base)}</b>
             </span>
-            <span className="ws-muted">{p.blurb}</span>
+            {p.house && <span className="sh-house">ForgeSpec-made</span>}
+            <span className="sh-blurb">{p.blurb}</span>
             <span className="sh-chips">
               {chips(p).map((c) => (
                 <span key={c}>{c}</span>
@@ -529,119 +606,5 @@ function CheckAlert({ issues, fixes, onFix, onDismiss }: { issues: Issue[]; fixe
         </button>
       </footer>
     </aside>
-  );
-}
-
-function Checkout(p: { kit: Kit; pkgId: string | null; picks: Picks; parts: Map<string, ShopPart>; shipping: number; issues: Issue[]; onClose: () => void }) {
-  const { api, user } = useSession();
-  const [form, setForm] = useState({ name: user.name ?? '', phone: '', address: '', note: '' });
-  const [sure, setSure] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [order, setOrder] = useState<ShopOrder | null>(null);
-  const lines = p.kit.slots.filter((s) => !p.picks[s.id]!.off).map((s) => ({ slot: s.id, part_id: p.picks[s.id]!.part, qty: p.picks[s.id]!.qty }));
-  const subtotal = priceOf(p.parts, p.picks);
-  const errors = p.issues.filter((i) => i.severity === 'error');
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setError('');
-    try {
-      const contact = { name: form.name, phone: form.phone, address: form.address, ...(form.note.trim() ? { note: form.note } : {}) };
-      setOrder(await api.shop.order({ kit_id: p.kit.id, package_id: p.pkgId, lines, contact, acknowledged: p.issues.map((i) => i.title) }));
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (order)
-    return (
-      <Modal title="Order placed" onClose={p.onClose}>
-        <div className="sh-done">
-          <p>
-            Order <b className="mono">#{order.number}</b> for the {p.kit.name} is in: {plural(order.lines.reduce((s, l) => s + l.qty, 0), 'part')}, {rupiah(order.total)} with shipping.
-          </p>
-          <p className="ws-muted">We will contact you on {order.contact.phone} to confirm before anything ships.</p>
-          <span className="bp-row">
-            <Link className="btn btn-primary ws-sm" to=".." relative="path">
-              See your orders
-            </Link>
-            <button type="button" className="btn ws-sm" onClick={p.onClose}>
-              Keep browsing
-            </button>
-          </span>
-        </div>
-      </Modal>
-    );
-
-  const field = (k: keyof typeof form) => ({ value: form[k], onChange: (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value }) });
-
-  return (
-    <Modal title="Checkout" onClose={p.onClose}>
-      <form className="sh-form" onSubmit={submit}>
-        <ul className="sh-lines">
-          {lines.map((l) => {
-            const part = p.parts.get(l.part_id)!;
-            return (
-              <li key={l.slot}>
-                <span>
-                  {l.qty} × {part.name}
-                </span>
-                <b>{rupiah(part.price * l.qty)}</b>
-              </li>
-            );
-          })}
-          <li className="ws-muted">
-            <span>Shipping</span>
-            <b>{rupiah(p.shipping)}</b>
-          </li>
-          <li className="sh-total">
-            <span>Total</span>
-            <b>{rupiah(subtotal + p.shipping)}</b>
-          </li>
-        </ul>
-
-        {p.issues.length > 0 && (
-          <div className={`sh-warnbox is-${errors.length ? 'error' : 'warning'}`}>
-            <strong>{errors.length ? `${plural(errors.length, 'problem')} not fixed` : `${plural(p.issues.length, 'warning')} not fixed`}</strong>
-            <ul>
-              {p.issues.map((i) => (
-                <li key={i.id}>{i.title}</li>
-              ))}
-            </ul>
-            {errors.length > 0 && (
-              <label className="sh-check">
-                <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />I understand these parts may not work together and want to order anyway
-              </label>
-            )}
-          </div>
-        )}
-
-        <label className="bp-field">
-          Name
-          <input required maxLength={100} autoComplete="name" {...field('name')} />
-        </label>
-        <label className="bp-field">
-          Phone / WhatsApp
-          <input required minLength={6} maxLength={30} inputMode="tel" autoComplete="tel" {...field('phone')} />
-        </label>
-        <label className="bp-field">
-          Shipping address
-          <textarea required minLength={5} maxLength={500} rows={3} autoComplete="street-address" {...field('address')} />
-        </label>
-        <label className="bp-field">
-          Note <small className="ws-muted">(optional)</small>
-          <input maxLength={500} {...field('note')} />
-        </label>
-        {error && <p className="ws-error" role="alert">{error}</p>}
-        <p className="ws-muted sh-note">No payment is taken here. We confirm the order with you before it ships.</p>
-        <button type="submit" className="btn btn-primary" disabled={busy || (errors.length > 0 && !sure)}>
-          {busy ? 'Placing order…' : `Place order · ${rupiah(subtotal + p.shipping)}`}
-        </button>
-      </form>
-    </Modal>
   );
 }
