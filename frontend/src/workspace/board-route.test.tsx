@@ -1,5 +1,5 @@
 import userEvent from '@testing-library/user-event';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Route, Routes, useLocation } from 'react-router';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
@@ -41,6 +41,31 @@ describe('project board route', () => {
     await open('/projects/projek-besar/bom');
     expect(await screen.findByRole('button', { name: /Add part/ }, { timeout: 4000 })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to projects' })).toBeInTheDocument();
+  });
+
+  it('links back to the landing page from the top bar', async () => {
+    await open('/projects/projek-besar/bom');
+    await screen.findByRole('button', { name: /Add part/ }, { timeout: 4000 });
+    expect(screen.getByRole('link', { name: /Get to know us/ })).toHaveAttribute('href', '/');
+  });
+
+  it('puts a board under the parts and opens its settings, and a rail opens its own', async () => {
+    localStorage.removeItem('fs.listshare');
+    await open('/projects/projek-besar/bom');
+    await userEvent.click(await screen.findByRole('button', { name: 'Add board' }, { timeout: 4000 }));
+    const panel = within(screen.getByRole('complementary', { name: 'Settings' }));
+    expect(panel.getByRole('heading', { name: 'Main board' })).toBeInTheDocument();
+    await userEvent.click(panel.getByRole('button', { name: 'Blue' }));
+    expect(panel.getByRole('button', { name: 'Blue' })).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(panel.getByRole('button', { name: 'Add text on it' }));
+    expect(within(screen.getByRole('complementary', { name: 'Settings' })).getByLabelText('Text')).toHaveValue('Projek Besar');
+
+    fireEvent.click(screen.getAllByText('5V')[0]!); // a plain click: d3-drag cannot start a drag in jsdom
+    const rail = within(screen.getByRole('complementary', { name: 'Settings' }));
+    expect(rail.getByText('Rail')).toBeInTheDocument();
+    expect(within(rail.getByRole('region', { name: 'Parts on this rail' })).getAllByRole('button', { name: /MPN/ })).toHaveLength(2);
+    expect(rail.getByText(/move its 2 parts first/)).toBeInTheDocument();
+    localStorage.clear();
   });
 
   it('offers Canvas and List, with a bar between them that snaps to one side', async () => {

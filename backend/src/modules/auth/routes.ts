@@ -4,12 +4,14 @@ import { AppContext } from '../../context';
 import { parse } from '../../lib/validate';
 import { requireAuth, userId } from '../../middleware/auth';
 import { newPassword, signUpEmail } from './credentials';
+import { githubRoutes } from './github';
 import { googleRoutes } from './google';
 import { getProfile, login, logout, refresh, register, updateProfile } from './service';
 
 export function authRoutes(ctx: AppContext) {
   const r = Router();
   r.use(googleRoutes(ctx));
+  r.use(githubRoutes(ctx));
 
   r.post('/auth/register', async (req, res) => {
     const input = parse(z.object({ email: signUpEmail, name: z.string().trim().min(1).max(100), password: newPassword }), req.body);

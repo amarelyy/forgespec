@@ -13,6 +13,7 @@ const PATHS = {
   back: 'M10 6l-6 6 6 6M4 12h16',
   plus: 'M12 5v14M5 12h14',
   close: 'M6 6l12 12M18 6L6 18',
+  info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 7.5h.01',
 } as const;
 
 export type WsIconName = keyof typeof PATHS;

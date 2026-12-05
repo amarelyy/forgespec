@@ -146,7 +146,10 @@ button{font-family:inherit}
 .dialog__body{padding:28px;display:grid;gap:14px}
 .dialog h2{font-size:1.35rem}
 .dialog__reason{background:var(--accent-soft);color:var(--accent-text);border-radius:0;padding:10px 12px;font-size:.9rem}
-.dialog__google{width:100%;justify-content:center}
+.dialog__providers{display:flex;flex-direction:column;gap:8px}
+.dialog__google{width:100%;justify-content:center;gap:10px;background:var(--surface);color:var(--ink);border:1px solid var(--line)}
+.dialog__google:hover{border-color:var(--ink)}
+.dialog__logo{width:18px;height:18px;flex:none}
 .dialog__or{display:flex;align-items:center;gap:10px;margin:0;color:var(--text);font-size:.85rem}
 .dialog__or::before,.dialog__or::after{content:"";flex:1;border-top:1px solid currentColor;opacity:.3}
 .dialog__actions{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}

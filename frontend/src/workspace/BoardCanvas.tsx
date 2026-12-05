@@ -10,6 +10,7 @@ import {
   EdgeLabelRenderer,
   getSmoothStepPath,
   Handle,
+  NodeResizer,
   Position,
   ReactFlow,
   useNodesState,
@@ -18,9 +19,13 @@ import {
 import type { Connection, Edge, EdgeProps, FinalConnectionState, Node, NodeProps, ReactFlowInstance } from '@xyflow/react';
 import type { BomItem } from '../index';
 import { CARD_W, cardSpecs, Lane, MIN_RAIL, Point, RAIL_H, railLabel } from './layout';
+import { onBoard, Pcb, PCB_COLORS, Silk } from './pcb';
 import { isJoint, JOINT } from './wiring';
 
-type RailNode = Node<{ rail: string; width: number; x: number; picked?: boolean; onResize: (rail: string, x: number, width: number) => void }, 'rail'>;
+type RailNode = Node<{ rail: string; width: number; x: number; picked?: boolean; color?: string; onResize: (rail: string, x: number, width: number) => void }, 'rail'>;
+type PcbNode = Node<{ pcb: Pcb; picked: boolean; canEdit: boolean; onResize: (id: string, box: { x: number; y: number; w: number; h: number }) => void }, 'pcb'>;
+type SilkNode = Node<{ silk: Silk; picked: boolean }, 'silk'>;
+type AnyNode = RailNode | PartNode | JointNode | PcbNode | SilkNode;
 /** How far a wire has been pushed from where it would run by itself. */
 export interface Shift {
   dx: number;
@@ -82,7 +87,11 @@ function Rail({ data }: NodeProps<RailNode>) {
   };
 
   return (
-    <div className={`ws-rail${data.picked ? ' is-picked' : ''}`} style={{ width: data.width, height: RAIL_H }} title="Click to light up its wires. Drag anywhere on it to move it with its parts. Drag an end to change its length.">
+    <div
+      className={`ws-rail${data.picked ? ' is-picked' : ''}`}
+      style={{ width: data.width, height: RAIL_H, ...(data.color ? { ['--rail' as string]: data.color } : {}) }}
+      title="Click for its settings and to light up its wires. Drag anywhere on it to move it with its parts. Drag an end to change its length."
+    >
       <span className="ws-rail-grip is-left nodrag nopan" onPointerDown={stretch('left')} aria-hidden="true" />
       <span className="ws-rail-name">{railLabel(data.rail)}</span>
       <span className="ws-rail-grip is-right nodrag nopan" onPointerDown={stretch('right')} aria-hidden="true" />
@@ -131,6 +140,38 @@ function Joint({ data }: NodeProps<JointNode>) {
           &times;
         </button>
       )}
+    </div>
+  );
+}
+
+/** A board under the parts. Drag it and everything on it comes along; pick it to resize it from its corners. */
+function PcbBoard({ id, data }: NodeProps<PcbNode>) {
+  const { pcb } = data;
+  return (
+    <div className={`ws-pcb is-${pcb.color}${data.picked ? ' is-picked' : ''}`} style={{ ['--pcb' as string]: PCB_COLORS[pcb.color] }}>
+      {data.canEdit && (
+        <NodeResizer
+          isVisible={data.picked}
+          minWidth={160}
+          minHeight={120}
+          lineClassName="ws-pcb-line"
+          handleClassName="ws-pcb-handle"
+          onResizeEnd={(_, p) => data.onResize(id, { x: Math.round(p.x), y: Math.round(p.y), w: Math.round(p.width), h: Math.round(p.height) })}
+        />
+      )}
+      <span className="ws-pcb-name">{pcb.name}</span>
+      <i className="ws-pcb-hole is-tl" aria-hidden="true" />
+      <i className="ws-pcb-hole is-tr" aria-hidden="true" />
+      <i className="ws-pcb-hole is-bl" aria-hidden="true" />
+      <i className="ws-pcb-hole is-br" aria-hidden="true" />
+    </div>
+  );
+}
+
+function SilkText({ data }: NodeProps<SilkNode>) {
+  return (
+    <div className={`ws-silk is-${data.silk.tone}${data.picked ? ' is-picked' : ''}`} style={{ fontSize: data.silk.size }}>
+      {data.silk.text || 'Text'}
     </div>
   );
 }
@@ -247,7 +288,7 @@ function LinkWire({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targ
   );
 }
 
-const nodeTypes = { rail: Rail, part: Part, joint: Joint };
+const nodeTypes = { rail: Rail, part: Part, joint: Joint, pcb: PcbBoard, silk: SilkText };
 const edgeTypes = { wire: Wire, link: LinkWire };
 
 
@@ -288,22 +329,47 @@ interface Props {
   /** Where wires were pushed to, by wire id, and a wire being pushed. */
   shifts: Record<string, Shift>;
   onShift: (wireId: string, dx: number, dy: number) => void;
+  /** Boards under the parts and text on the canvas. */
+  pcbs: Pcb[];
+  silks: Silk[];
+  railColors: Record<string, string>;
+  /** The rail, board or text whose settings are open ('rail:<name>', a board id or a text id). */
+  picked: string | null;
+  onPick: (nodeId: string | null) => void;
+  onPcbResize: (id: string, box: { x: number; y: number; w: number; h: number }) => void;
+  /** Several things moved at once (a board and what is on it), by node id. */
+  onGroupMove: (moves: Record<string, Point>) => void;
 }
 
-export function BoardCanvas({ lanes, selected, canEdit, links, joints, rotations, onTap, onDrop, onJointMove, onJointRemove, onSelect, onWire, onUnwire, onLink, onUnlink, onMove, onRailMove, onRailResize, shifts, onShift }: Props) {
-  const [selWire, setSelWire] = useState<string | null>(null);
+export function BoardCanvas(props: Props) {
+  const { lanes, selected, canEdit, links, joints, rotations, onTap, onDrop, onJointMove, onJointRemove, onSelect, onWire, onUnwire, onLink, onUnlink, onMove, onRailMove, onRailResize, shifts, onShift } = props;
+  const { pcbs, silks, railColors, picked, onPick, onPcbResize, onGroupMove } = props;
+  const [wireSel, setSelWire] = useState<string | null>(null);
+  // What is lit: a wire or joint picked on the canvas, else a rail whose settings are open.
+  const selWire = wireSel ?? (picked?.startsWith('rail:') ? picked : null);
   // Callbacks live in a ref so the nodes are not rebuilt every time the page re-renders.
-  const cb = useRef({ onRailResize, onJointRemove });
-  cb.current = { onRailResize, onJointRemove };
+  const cb = useRef({ onRailResize, onJointRemove, onPcbResize });
+  cb.current = { onRailResize, onJointRemove, onPcbResize };
 
-  const computed = useMemo<(RailNode | PartNode | JointNode)[]>(
+  const computed = useMemo<AnyNode[]>(
     () => [
+      ...pcbs.map((b) => ({
+        id: b.id,
+        type: 'pcb' as const,
+        position: { x: b.x, y: b.y },
+        width: b.w,
+        height: b.h,
+        zIndex: -1,
+        data: { pcb: b, picked: picked === b.id, canEdit, onResize: (pid: string, box: { x: number; y: number; w: number; h: number }) => cb.current.onPcbResize(pid, box) },
+        selectable: false,
+        deletable: false,
+      })),
       ...lanes.flatMap((lane) => [
         {
           id: railId(lane.rail),
           type: 'rail' as const,
           position: { x: lane.x, y: lane.y },
-          data: { rail: lane.rail, width: lane.width, x: lane.x, picked: selWire === railId(lane.rail), onResize: (r: string, x: number, w: number) => cb.current.onRailResize(r, x, w) },
+          data: { rail: lane.rail, width: lane.width, x: lane.x, picked: picked === railId(lane.rail), color: railColors[lane.rail], onResize: (r: string, x: number, w: number) => cb.current.onRailResize(r, x, w) },
           draggable: true,
           selectable: false,
           deletable: false,
@@ -318,17 +384,19 @@ export function BoardCanvas({ lanes, selected, canEdit, links, joints, rotations
         selectable: false,
         deletable: false,
       })),
+      ...silks.map((t) => ({ id: t.id, type: 'silk' as const, position: { x: t.x, y: t.y }, data: { silk: t, picked: picked === t.id }, selectable: false, deletable: false })),
     ],
-    [lanes, joints, rotations, selected, selWire, canEdit],
+    [lanes, joints, rotations, selected, selWire, canEdit, pcbs, silks, railColors, picked],
   );
   const [nodes, setNodes, onNodesChange] = useNodesState(computed);
   // Keep React Flow's measurements while taking new data and positions.
   useEffect(() => {
-    setNodes((old) => computed.map((n) => ({ ...old.find((o) => o.id === n.id), ...n }) as RailNode | PartNode | JointNode));
+    setNodes((old) => computed.map((n) => ({ ...old.find((o) => o.id === n.id), ...n }) as AnyNode));
   }, [computed, setNodes]);
 
   // Dragging a rail carries the parts hanging from it: remember where they started, move them by the same amount.
-  const carry = useRef<{ rail: string; origin: Point; kids: Map<string, Point> } | null>(null);
+  // A board carries whatever sits on it the same way.
+  const carry = useRef<{ rail: string; board?: string; origin: Point; kids: Map<string, Point> } | null>(null);
   const kidsAt = (delta: Point) => {
     const out: Record<string, Point> = {};
     carry.current?.kids.forEach((p, id) => (out[id] = { x: p.x + delta.x, y: p.y + delta.y }));
@@ -429,11 +497,11 @@ export function BoardCanvas({ lanes, selected, canEdit, links, joints, rotations
       e.preventDefault();
       return void flowRef.current?.fitView({ padding: 0.15, maxZoom: 1.1, duration: 250 });
     }
-    if ((e.key === 'Delete' || e.key === 'Backspace') && selWire && canEdit) {
+    if ((e.key === 'Delete' || e.key === 'Backspace') && wireSel && canEdit) {
       e.preventDefault();
-      if (isJoint(selWire)) onJointRemove(selWire);
+      if (isJoint(wireSel)) onJointRemove(wireSel);
       else {
-        const w = wires.find((x) => x.id === selWire);
+        const w = wires.find((x) => x.id === wireSel);
         if (w?.type === 'link') onUnlink(w.source, w.target);
         else if (w?.type === 'wire' && w.data?.extra) onUnwire(w.target, w.source.slice(5));
       }
@@ -454,10 +522,23 @@ export function BoardCanvas({ lanes, selected, canEdit, links, joints, rotations
       nodeTypes={nodeTypes}
       edgeTypes={edgeTypes}
       onNodesChange={onNodesChange}
-      onNodeClick={(_, n) => (n.type === 'part' ? (setSelWire(null), onSelect(n.id)) : (onSelect(null), setSelWire(n.id)))}
-      onEdgeClick={(_, e) => (onSelect(null), setSelWire(e.id))}
-      onPaneClick={() => (setSelWire(null), onSelect(null))}
+      onNodeClick={(_, n) => {
+        setSelWire(n.type === 'joint' ? n.id : null);
+        if (n.type === 'part') return onSelect(n.id);
+        onSelect(null);
+        onPick(n.type === 'joint' ? null : n.id);
+      }}
+      onEdgeClick={(_, e) => (onSelect(null), onPick(null), setSelWire(e.id))}
+      onPaneClick={() => (setSelWire(null), onSelect(null), onPick(null))}
       onNodeDragStart={(_, n) => {
+        if (n.type === 'pcb') {
+          const b = pcbs.find((x) => x.id === n.id);
+          if (!b) return;
+          const size = (m: AnyNode) => ({ w: m.measured?.width ?? (m.type === 'rail' ? (m as RailNode).data.width : CARD_W), h: m.measured?.height ?? 40 });
+          const kids = nodes.filter((m) => m.type !== 'pcb' && onBoard(b, m.position, size(m)));
+          carry.current = { rail: '', board: b.id, origin: { ...n.position }, kids: new Map(kids.map((m) => [m.id, { ...m.position }])) };
+          return;
+        }
         if (n.type !== 'rail') return;
         const lane = lanes.find((l) => railId(l.rail) === n.id);
         if (!lane) return;
@@ -469,13 +550,17 @@ export function BoardCanvas({ lanes, selected, canEdit, links, joints, rotations
       }}
       onNodeDrag={(_, n) => {
         const c = carry.current;
-        if (!c || n.type !== 'rail') return;
+        if (!c || (n.type !== 'rail' && n.type !== 'pcb')) return;
         const moved = kidsAt({ x: n.position.x - c.origin.x, y: n.position.y - c.origin.y });
         setNodes((old) => old.map((m) => (moved[m.id] ? { ...m, position: moved[m.id]! } : m)));
       }}
       onNodeDragStop={(_, n) => {
         const c = carry.current;
-        if (n.type === 'rail' && c) {
+        if (n.type === 'pcb' && c) {
+          onGroupMove({ ...kidsAt({ x: n.position.x - c.origin.x, y: n.position.y - c.origin.y }), [n.id]: n.position });
+          carry.current = null;
+        } else if (n.type === 'silk') onGroupMove({ [n.id]: n.position });
+        else if (n.type === 'rail' && c) {
           onRailMove(c.rail, n.position, kidsAt({ x: n.position.x - c.origin.x, y: n.position.y - c.origin.y }));
           carry.current = null;
         } else if (n.type === 'part') onMove(n.id, n.position);

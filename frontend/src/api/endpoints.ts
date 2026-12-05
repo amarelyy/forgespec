@@ -27,6 +27,8 @@ export function createEndpoints(http: HttpClient) {
     },
     /** Where to send the browser for "Continue with Google". */
     googleUrl: (nonce: string) => http.href('/auth/google', { nonce }),
+    /** Where to send the browser for "Continue with GitHub". */
+    githubUrl: (nonce: string) => http.href('/auth/github', { nonce }),
     /** Turns the token Google sign-in came back with into a normal session. */
     async finishGoogle(refreshToken: string) {
       const s = await http.post<AuthSession>('/auth/refresh', { refresh_token: refreshToken });

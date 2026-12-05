@@ -162,6 +162,8 @@ describe('landing page', () => {
 
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Sign in to save parts to a project.');
+    expect(within(dialog).getByRole('button', { name: 'Continue with Google' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Continue with GitHub' })).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText('Email'), 'a@b.co');
     await user.type(within(dialog).getByLabelText('Password'), 'password123');
     await user.click(within(dialog).getByRole('button', { name: 'Sign In' }));

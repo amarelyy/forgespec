@@ -6,6 +6,7 @@ import type { BomItem, BomTotals, Component, Project } from '../index';
 import { AddPart } from './AddPart';
 import { BoardCanvas, Shift, typing } from './BoardCanvas';
 import { BomTable } from './BomTable';
+import { PcbPanel, RailPanel, SilkPanel } from './BoardPanels';
 import { errorText, money, useSession } from './context';
 import { WsIcon } from './icons';
 import { issueText, layoutBoard, nextDesignator, Point, RailGeo, railNames } from './layout';
@@ -14,6 +15,7 @@ import { PartPanel } from './PartPanel';
 import { useProject } from './projects';
 import type { ShellContext } from './Shell';
 import { useStored } from './useStored';
+import { fitBoard, isPcb, isSilk, newPcbId, newSilkId, Pcb, Silk } from './pcb';
 import { addLink, jointAt, LinkPair, newJointId, removeJoint, tapLink } from './wiring';
 
 /** Below this share of the board one side is too thin to use: letting go there shows only the other side. */
@@ -29,7 +31,15 @@ export function Workspace() {
   const [bom, setBom] = useState<{ items: BomItem[]; totals: BomTotals } | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelectedRaw] = useState<string | null>(null);
+  const setSelected = (v: string | null) => {
+    setSelectedRaw(v);
+    if (v) setPickedRaw(null);
+  };
+  const setPicked = (v: string | null) => {
+    setPickedRaw(v);
+    if (v) setSelectedRaw(null);
+  };
   const [dialog, setDialog] = useState<'add' | 'rail' | 'commit' | 'keys' | null>(null);
   // The last thing a shortcut did that can be taken back, shown with an Undo button.
   const [undo, setUndo] = useState<{ text: string; run: () => Promise<unknown> | void } | null>(null);
@@ -48,6 +58,12 @@ export function Workspace() {
   const [rotations, setRotations] = useStored<Record<string, number>>(`fs.rot.${id}`, {});
   // How far each wire was pushed from its automatic route (by wire id).
   const [shifts, setShifts] = useStored<Record<string, Shift>>(`fs.wireshift.${id}`, {});
+  // Boards drawn under the parts, text on the canvas, and rail colours: all part of the arrangement, kept here.
+  const [pcbs, setPcbs] = useStored<Pcb[]>(`fs.pcb.${id}`, []);
+  const [silks, setSilks] = useStored<Silk[]>(`fs.silk.${id}`, []);
+  const [railColors, setRailColors] = useStored<Record<string, string>>(`fs.railcolor.${id}`, {});
+  // The rail, board or text whose settings are open on the right: 'rail:<name>', a board id or a text id.
+  const [picked, setPickedRaw] = useState<string | null>(null);
   const [layoutRun, setLayoutRun] = useState(0);
   const stage = useRef<HTMLDivElement>(null);
   // The Compatibility report links here with ?part=<id>: open that part once the list has loaded.
@@ -129,6 +145,82 @@ export function Workspace() {
   };
   const resizeRail = (rail: string, x: number, width: number) => setRailGeo((old) => ({ ...old, [rail]: { ...(old[rail] ?? geoOf(rail)), x, width } }));
 
+  // ---- Rail settings ----
+  const rekey = <T,>(old: Record<string, T>, from: string, to: string) => {
+    if (!(from in old)) return old;
+    const { [from]: v, ...rest } = old;
+    return { ...rest, [to]: v! };
+  };
+  const renameRail = async (from: string, to: string): Promise<string | void> => {
+    if (!to) return 'Give the rail a name.';
+    if (to !== from && rails.includes(to)) return `There is already a rail called ${to}.`;
+    const mains = items.filter((i) => i.rail === from);
+    const extras = items.filter((i) => (i.extra_rails ?? []).includes(from));
+    await change(async () => {
+      if (mains.length) await api.bom.bulkUpdate(id, mains.map((i) => i.id), { rail: to });
+      for (const i of extras) await api.bom.update(id, i.id, { extra_rails: i.extra_rails.map((r) => (r === from ? to : r)) });
+    });
+    setExtraRails((old) => [...new Set([...old.filter((r) => r !== from), to])]);
+    setRailGeo((old) => rekey(old, from, to));
+    setRailColors((old) => rekey(old, from, to));
+    setPicked(`rail:${to}`);
+  };
+  const deleteRail = async (rail: string) => {
+    const extras = items.filter((i) => (i.extra_rails ?? []).includes(rail));
+    if (extras.length) await change(async () => {
+      for (const i of extras) await api.bom.update(id, i.id, { extra_rails: i.extra_rails.filter((r) => r !== rail) });
+    });
+    setExtraRails((old) => old.filter((r) => r !== rail));
+    setRailGeo(({ [rail]: _g, ...rest }) => rest);
+    setRailColors(({ [rail]: _c, ...rest }) => rest);
+    setPicked(null);
+  };
+  const moveAll = (from: string, to: string) => {
+    const mains = items.filter((i) => i.rail === from);
+    if (!mains.length) return;
+    setPositions((old) => Object.fromEntries(Object.entries(old).filter(([k]) => !mains.some((m) => m.id === k))));
+    void change(() => api.bom.bulkUpdate(id, mains.map((i) => i.id), { rail: to }));
+  };
+
+  // ---- Boards and text ----
+  const everyExtra = () => [...Object.values(joints), ...silks.map((t) => ({ x: t.x, y: t.y }))];
+  const addBoard = () => {
+    const box = pcbs.length ? { ...fitBoard(lanes, everyExtra()), x: fitBoard(lanes, everyExtra()).x + 40, y: fitBoard(lanes, everyExtra()).y + 40 } : fitBoard(lanes, everyExtra());
+    const b: Pcb = { id: newPcbId(), ...box, name: pcbs.length ? `Board ${pcbs.length + 1}` : 'Main board', color: 'green' };
+    setPcbs((old) => [...old, b]);
+    setPicked(b.id);
+  };
+  const changePcb = (pid: string, patch: Partial<Pcb>) => setPcbs((old) => old.map((b) => (b.id === pid ? { ...b, ...patch } : b)));
+  const addText = (on?: Pcb) => {
+    const b = on ?? pcbs[0];
+    const at = b ? { x: b.x + 20, y: b.y + b.h - 50 } : { x: (lanes[0]?.x ?? 0), y: (lanes[0]?.y ?? 0) - 80 };
+    const t: Silk = { id: newSilkId(), ...at, text: b ? project?.name ?? 'Label' : 'Note', size: 20, tone: b ? 'silk' : 'ink' };
+    setSilks((old) => [...old, t]);
+    setPicked(t.id);
+  };
+  const changeSilk = (tid: string, patch: Partial<Silk>) => setSilks((old) => old.map((t) => (t.id === tid ? { ...t, ...patch } : t)));
+  const removePicked = () => {
+    if (!picked) return;
+    if (isPcb(picked)) setPcbs((old) => old.filter((b) => b.id !== picked));
+    else if (isSilk(picked)) setSilks((old) => old.filter((t) => t.id !== picked));
+    setPicked(null);
+  };
+  /** A board was dragged: it and everything on it moved. */
+  const groupMove = (moves: Record<string, Point>) => {
+    const ids = Object.keys(moves);
+    const of = (test: (k: string) => boolean) => ids.filter(test);
+    const parts = of((k) => !k.startsWith('rail:') && !isPcb(k) && !isSilk(k) && !k.startsWith('j-'));
+    if (parts.length) setPositions((old) => ({ ...old, ...Object.fromEntries(parts.map((k) => [k, moves[k]!])) }));
+    const js = of((k) => k.startsWith('j-'));
+    if (js.length) setJoints((old) => ({ ...old, ...Object.fromEntries(js.map((k) => [k, moves[k]!])) }));
+    const rs = of((k) => k.startsWith('rail:'));
+    if (rs.length) setRailGeo((old) => ({ ...old, ...Object.fromEntries(rs.map((k) => { const r = k.slice(5); return [r, { ...(old[r] ?? geoOf(r)), x: moves[k]!.x, y: moves[k]!.y }]; })) }));
+    const bs = of(isPcb);
+    if (bs.length) setPcbs((old) => old.map((b) => (moves[b.id] ? { ...b, ...moves[b.id]! } : b)));
+    const ts = of(isSilk);
+    if (ts.length) setSilks((old) => old.map((t) => (moves[t.id] ? { ...t, ...moves[t.id]! } : t)));
+  };
+
   const link = (a: string, b: string) => setLinks((old) => addLink(old, a, b));
   const tap = (from: string, a: string, b: string, at: Point) => {
     const j = newJointId();
@@ -154,6 +246,15 @@ export function Workspace() {
   };
 
   const view = share === 0 ? 'canvas' : share === 1 ? 'list' : 'split';
+  const pickedThing = !picked
+    ? null
+    : picked.startsWith('rail:') && rails.includes(picked.slice(5))
+      ? { kind: 'rail' as const, rail: picked.slice(5) }
+      : pcbs.find((b) => b.id === picked)
+        ? { kind: 'pcb' as const, pcb: pcbs.find((b) => b.id === picked)! }
+        : silks.find((t) => t.id === picked)
+          ? { kind: 'silk' as const, silk: silks.find((t) => t.id === picked)! }
+          : null;
 
   const label = (it: BomItem) => it.designator || it.component.mpn;
   const placeOf = (itemId: string) => lanes.flatMap((l) => l.parts).find((p) => p.item.id === itemId)?.position;
@@ -200,7 +301,8 @@ export function Workspace() {
     const it = item;
     const stop = () => e.preventDefault();
     if (e.key === '?' || (e.shiftKey && e.key === '/')) return stop(), setDialog('keys');
-    if (e.key === 'Escape') return setSelected(null);
+    if (e.key === 'Escape') return setSelected(null), setPicked(null);
+    if ((e.key === 'Delete' || e.key === 'Backspace') && picked && (isPcb(picked) || isSilk(picked))) return stop(), removePicked();
     if (mod && k === 'z' && undo) {
       stop();
       const u = undo;
@@ -252,7 +354,7 @@ export function Workspace() {
   if (!project || !bom) return <p className="ws-wait">Loading board...</p>;
 
   return (
-    <div className={`ws-board${item ? ' has-panel' : ''}`}>
+    <div className={`ws-board${item || pickedThing ? ' has-panel' : ''}`}>
       {actions &&
         createPortal(
           <>
@@ -305,6 +407,13 @@ export function Workspace() {
               onRailResize={resizeRail}
               shifts={shifts}
               onShift={(wire, dx, dy) => setShifts((old) => ({ ...old, [wire]: { dx, dy } }))}
+              pcbs={pcbs}
+              silks={silks}
+              railColors={railColors}
+              picked={picked}
+              onPick={setPicked}
+              onPcbResize={(pid, box) => changePcb(pid, box)}
+              onGroupMove={groupMove}
             />
             {!lanes.length && <p className="ws-empty">The board is empty. Add a part to start.</p>}
           </div>
@@ -318,6 +427,16 @@ export function Workspace() {
               </button>
               <button type="button" className="btn ws-sm" onClick={() => setDialog('rail')}>
                 Add rail
+              </button>
+            </>
+          )}
+          {share < 1 && (
+            <>
+              <button type="button" className="btn ws-sm" onClick={addBoard} title="Put a circuit board under the parts">
+                Add board
+              </button>
+              <button type="button" className="btn ws-sm" onClick={() => addText()} title="Add text, on a board or beside it">
+                Add text
               </button>
             </>
           )}
@@ -355,6 +474,43 @@ export function Workspace() {
             onReset={(key) => change(() => api.bom.clearOverride(id, item.id, key))}
             onRemove={() => removePart(item)}
           />
+        </aside>
+      )}
+
+      {!item && pickedThing && (
+        <aside className="ws-panel is-part" aria-label="Settings">
+          {pickedThing.kind === 'rail' && (
+            <RailPanel
+              key={pickedThing.rail}
+              rail={pickedThing.rail}
+              rails={rails}
+              items={items}
+              geo={geoOf(pickedThing.rail)}
+              color={railColors[pickedThing.rail] ?? ''}
+              canEdit={canEdit}
+              onClose={() => setPicked(null)}
+              onRename={(to) => renameRail(pickedThing.rail, to)}
+              onColor={(c) => setRailColors((old) => ({ ...old, [pickedThing.rail]: c }))}
+              onLength={(w) => resizeRail(pickedThing.rail, geoOf(pickedThing.rail).x, w)}
+              onOpenPart={setSelected}
+              onMoveHere={(itemId) => wire(itemId, pickedThing.rail)}
+              onConnect={(itemId) => joinRail(itemId, pickedThing.rail)}
+              onUnplug={(itemId) => leaveRail(itemId, pickedThing.rail)}
+              onMoveAll={(to) => moveAll(pickedThing.rail, to)}
+              onDelete={() => void deleteRail(pickedThing.rail)}
+            />
+          )}
+          {pickedThing.kind === 'pcb' && (
+            <PcbPanel
+              pcb={pickedThing.pcb}
+              onClose={() => setPicked(null)}
+              onChange={(patch) => changePcb(pickedThing.pcb.id, patch)}
+              onFit={() => changePcb(pickedThing.pcb.id, fitBoard(lanes, everyExtra()))}
+              onAddText={() => addText(pickedThing.pcb)}
+              onDelete={removePicked}
+            />
+          )}
+          {pickedThing.kind === 'silk' && <SilkPanel key={pickedThing.silk.id} silk={pickedThing.silk} onClose={() => setPicked(null)} onChange={(patch) => changeSilk(pickedThing.silk.id, patch)} onDelete={removePicked} />}
         </aside>
       )}
 

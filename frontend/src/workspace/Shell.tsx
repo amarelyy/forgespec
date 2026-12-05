@@ -51,6 +51,10 @@ export function Shell() {
           </>
         )}
         <div className="ws-actions" ref={setActions} />
+        <Link className="ws-about" to="/" title="What ForgeSpec is and how it works">
+          <WsIcon name="info" />
+          <span>Get to know us</span>
+        </Link>
         <NotificationBell />
         <UserMenu projectPath={project ? path(project) : undefined} />
       </header>

@@ -14,6 +14,8 @@ create table if not exists users (
 
 alter table users add column if not exists google_sub text;
 create unique index if not exists users_google_sub on users (google_sub);
+alter table users add column if not exists github_id text;
+create unique index if not exists users_github_id on users (github_id);
 
 create table if not exists refresh_tokens (
   id text primary key,

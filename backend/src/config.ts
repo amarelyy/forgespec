@@ -21,6 +21,8 @@ export interface Config {
   smtp?: { host: string; port: number; secure: boolean; user?: string; pass?: string; from: string };
   /** "Continue with Google"; off unless the client id, secret and redirect URI are all set. */
   google?: { clientId: string; clientSecret: string; redirectUri: string };
+  /** "Continue with GitHub"; off unless the client id, secret and redirect URI are all set. */
+  github?: { clientId: string; clientSecret: string; redirectUri: string };
 }
 
 export function loadConfig(overrides: Partial<Config> = {}): Config {
@@ -56,6 +58,10 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
     google:
       env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REDIRECT_URI
         ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET, redirectUri: env.GOOGLE_REDIRECT_URI }
+        : undefined,
+    github:
+      env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET && env.GITHUB_REDIRECT_URI
+        ? { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET, redirectUri: env.GITHUB_REDIRECT_URI }
         : undefined,
     ...overrides,
   };
