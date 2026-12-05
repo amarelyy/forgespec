@@ -1,7 +1,9 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
+const list = () => within(screen.getByRole('region', { name: 'Rule list' }));
+
 
 const user = { id: 'u1', email: 'a@b.co', name: 'Ana', created_at: '' };
 const state = vi.hoisted(() => ({ generate: vi.fn(async (_id: string, o: { format: string }) => ({ id: 'e1', filename: `bom.${o.format}`, format: o.format, expires_at: '', item_count: 2, download_url: '/x' })) }));
@@ -34,8 +36,8 @@ describe('compatibility report', () => {
   it('lists errors and warnings, and links each part to the board', async () => {
     await open('/projects/robot/compatibility');
     expect(await screen.findByRole('heading', { name: 'Rules and checks' }, { timeout: 4000 })).toBeInTheDocument();
-    expect(await screen.findByText('Voltage range')).toBeInTheDocument();
-    expect(screen.getByText('Fit')).toBeInTheDocument();
+    expect(await list().findByText('Voltage range')).toBeInTheDocument();
+    expect(list().getByText('Fit')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /1 Errors/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /1 Warnings/ })).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: /U2/ })[0]).toHaveAttribute('href', '/projects/robot/bom?part=i1');

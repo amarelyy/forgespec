@@ -2,6 +2,8 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
+const list = () => within(screen.getByRole('region', { name: 'Rule list' }));
+
 
 const user = { id: 'u1', email: 'a@b.co', name: 'Ana', created_at: '' };
 const rule = (id: string, name: string, category: string, builtin = true) => ({ id, project_id: builtin ? null : 'p1', name, description: '', category, severity: 'error', kind: 'single', applies_a: '', applies_b: '', formula: 'a.quantity > 0', enabled: true, builtin, created_at: '', updated_at: '' });
@@ -51,12 +53,12 @@ describe('project rules page', () => {
         <WorkspaceRoutes />
       </MemoryRouter>,
     );
-    await screen.findByText('Supply voltage', {}, { timeout: 4000 });
+    await screen.findAllByText('Supply voltage', {}, { timeout: 4000 });
     await userEvent.click(screen.getByRole('button', { name: /1 Errors/ }));
-    expect(screen.queryByText('Supply voltage')).not.toBeInTheDocument();
-    expect(screen.getByText('Wing loading')).toBeInTheDocument();
+    expect(list().queryByText('Supply voltage')).not.toBeInTheDocument();
+    expect(list().getByText('Wing loading')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /1 Errors/ }));
-    expect(screen.getByText('Supply voltage')).toBeInTheDocument();
+    expect(list().getByText('Supply voltage')).toBeInTheDocument();
   });
 
   it('adds a rule in a new group', async () => {
@@ -85,13 +87,13 @@ describe('project rules page', () => {
         <WorkspaceRoutes />
       </MemoryRouter>,
     );
-    await screen.findByText('Wing loading', {}, { timeout: 4000 });
-    expect(screen.queryByText('Bus speed')).not.toBeInTheDocument();
+    await screen.findAllByText('Wing loading', {}, { timeout: 4000 });
+    expect(list().queryByText('Bus speed')).not.toBeInTheDocument();
     expect(screen.getByText('Made in this project')).toBeInTheDocument();
-    expect(screen.getByText('Global · built in')).toBeInTheDocument();
+    expect(screen.getAllByText('Built in')[0]).toBeInTheDocument();
     await userEvent.click(screen.getByRole('tab', { name: /Available to add/ }));
-    expect(screen.getByText('Bus speed')).toBeInTheDocument();
-    expect(screen.getByText('Global · your library')).toBeInTheDocument();
+    expect(list().getByText('Bus speed')).toBeInTheDocument();
+    expect(screen.getAllByText('Your library')[0]).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Use Bus speed in this project' }));
     expect(state.setActive).toHaveBeenCalledWith('p1', 'l1', true);
     expect(screen.getByRole('status')).toHaveTextContent(/now used in this project/);

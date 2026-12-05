@@ -2,6 +2,8 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
+const list = () => within(screen.getByRole('region', { name: 'Rule list' }));
+
 
 const user = { id: 'u1', email: 'a@b.co', name: 'Ana', created_at: '' };
 const rule = (id: string, name: string, category: string, extra: Record<string, unknown> = {}) => ({
@@ -51,7 +53,7 @@ describe('rules page', () => {
     await open();
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search rules' }), 'budget');
     expect(screen.queryByRole('heading', { name: 'Voltage' })).not.toBeInTheDocument();
-    expect(screen.getByText('Supply current budget')).toBeInTheDocument();
+    expect(list().getByText('Supply current budget')).toBeInTheDocument();
 
     await userEvent.clear(screen.getByRole('searchbox', { name: 'Search rules' }));
     await userEvent.click(screen.getByRole('button', { name: 'Physical fit' }));

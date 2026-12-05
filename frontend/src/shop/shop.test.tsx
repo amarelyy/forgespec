@@ -74,6 +74,23 @@ describe('shop', () => {
     expect(screen.getByText(/customised/)).toBeInTheDocument();
   });
 
+  it('compares packages side by side, tries a part in one column and uses it', async () => {
+    await open('/shop/mini-drone');
+    await userEvent.click(await screen.findByRole('button', { name: 'Compare packages' }, { timeout: 4000 }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Compare Mini drone packages' }));
+    for (const name of ['ForgeSpec hand-built', 'Market flight controller', 'HD cinematic']) expect(dialog.getByText(name, { selector: 'strong' })).toBeInTheDocument();
+    expect(dialog.getAllByText('All clear')).toHaveLength(3);
+
+    await userEvent.selectOptions(dialog.getByRole('combobox', { name: 'Motors in ForgeSpec hand-built' }), 'mot-2004');
+    expect(dialog.getByText('Battery too weak for these motors')).toBeInTheDocument();
+    expect(dialog.getByText('Changed')).toBeInTheDocument();
+
+    await userEvent.click(dialog.getAllByRole('button', { name: 'Use this' })[0]!);
+    expect(screen.queryByRole('dialog', { name: 'Compare Mini drone packages' })).not.toBeInTheDocument();
+    expect(within(screen.getByRole('listitem', { name: 'Motors' })).getByText('2004 3000KV motor')).toBeInTheDocument();
+    expect(screen.getByText(/customised/)).toBeInTheDocument();
+  });
+
   it('adds kits to the cart, peeks at it on hover, and checks out from the drawer', async () => {
     localStorage.clear();
     await open('/shop/line-follower');

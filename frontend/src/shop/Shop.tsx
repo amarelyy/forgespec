@@ -5,7 +5,9 @@ import { errorText, useSession } from '../workspace/context';
 import { WsIcon } from '../workspace/icons';
 import { useStored } from '../workspace/useStored';
 import { CartItem, KitArt, plural, rupiah, SHIPPING, useShop } from './cart';
-import { Cart, checkCart, Fix, Issue, quickFix } from './checks';
+import { checkCart, Fix, Issue, quickFix } from './checks';
+import { Compare } from './Compare';
+import { fromPackage, Pick, Picks, priceOf, toCart } from './picks';
 
 export { rupiah };
 const signed = (v: number) => (v === 0 ? 'same price' : `${v > 0 ? '+' : '−'}${rupiah(Math.abs(v))}`);
@@ -88,19 +90,6 @@ export function ShopHome() {
 // One kit
 // ---------------------------------------------------------------------------------------------------------------------
 
-interface Pick {
-  part: string;
-  qty: number;
-  /** Left out of the order; the part is kept so it can be added back. */
-  off: boolean;
-}
-type Picks = Record<string, Pick>;
-
-const fromPackage = (kit: Kit, pkgId: string): Picks => {
-  const pkg = kit.packages.find((p) => p.id === pkgId) ?? kit.packages[0]!;
-  return Object.fromEntries(kit.slots.map((s) => [s.id, { part: pkg.picks[s.id] ?? s.options[0]!, qty: s.qty, off: !pkg.picks[s.id] }]));
-};
-
 const fromCart = (kit: Kit, item: CartItem): Picks => {
   const base = fromPackage(kit, item.package_id);
   return Object.fromEntries(
@@ -110,12 +99,6 @@ const fromCart = (kit: Kit, item: CartItem): Picks => {
     }),
   );
 };
-
-const toCart = (kit: Kit, parts: Map<string, ShopPart>, picks: Picks): Cart =>
-  Object.fromEntries(kit.slots.map((s) => [s.id, picks[s.id]!.off ? undefined : { part: parts.get(picks[s.id]!.part)!, qty: picks[s.id]!.qty }]));
-
-const priceOf = (parts: Map<string, ShopPart>, picks: Picks) =>
-  Object.values(picks).reduce((sum, p) => sum + (p.off ? 0 : parts.get(p.part)!.price * p.qty), 0);
 
 const SIDE_MIN = 320;
 const SIDE_MAX = 620;
@@ -142,6 +125,7 @@ export function ShopKit() {
   const [side, setSide] = useStored('fs.shopside', SIDE_DEFAULT);
   const layoutRef = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
+  const [comparing, setComparing] = useState(false);
 
   useEffect(() => {
     setData(null);
@@ -321,6 +305,13 @@ export function ShopKit() {
 
       <div className={`sh-layout${dragging ? ' is-dragging' : ''}`} ref={layoutRef} style={{ ['--side' as string]: `${side}px` }}>
         <div className="sh-build">
+          <div className="sh-pkgbar">
+            <span>{plural(kit.packages.length, 'package')} · pick one, then change any part</span>
+            <button type="button" className="btn ws-sm" onClick={() => setComparing(true)}>
+              <WsIcon name="compare" />
+              Compare packages
+            </button>
+          </div>
           <div className="sh-packages" role="group" aria-label="Packages">
             {kit.packages.map((p) => {
               const on = p.id === pkgId;
@@ -522,6 +513,27 @@ export function ShopKit() {
           )}
         </div>
       </div>
+
+      {comparing && (
+        <Compare
+          kit={kit}
+          parts={parts}
+          mine={picks}
+          minePkg={pkgId}
+          onClose={() => setComparing(false)}
+          onUse={(next, pkg, isCustom) => {
+            setUndo({ label: custom ? 'your changes' : kit.packages.find((p) => p.id === pkgId)!.name, pkgId, picks, custom });
+            setPkgId(pkg);
+            setPicks(next);
+            setCustom(isCustom);
+            setDismissed(new Set());
+            setAlert([]);
+            setOpen(null);
+            setAdded('');
+            setComparing(false);
+          }}
+        />
+      )}
 
       {alert.length > 0 && <CheckAlert issues={alert} fixes={fixes} onFix={applyFix} onDismiss={() => dismiss(alert.map((i) => i.id))} />}
     </section>

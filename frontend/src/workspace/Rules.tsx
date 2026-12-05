@@ -48,10 +48,10 @@ function statusOf(rule: Rule, entries: ReportEntry[]): Status {
 /** Where a rule comes from: built in for everyone, written in one project, or kept in someone's library. */
 type Origin = { label: string; kind: 'builtin' | 'here' | 'project' | 'library' };
 function originOf(rule: Rule, projectId: string | undefined, projects: Project[]): Origin {
-  if (rule.builtin) return { label: 'Global · built in', kind: 'builtin' };
+  if (rule.builtin) return { label: 'Built in', kind: 'builtin' };
   if (rule.project_id && rule.project_id === projectId) return { label: 'Made in this project', kind: 'here' };
   if (rule.project_id) return { label: `Made in ${projects.find((p) => p.id === rule.project_id)?.name ?? 'another project'}`, kind: 'project' };
-  return { label: 'Global · your library', kind: 'library' };
+  return { label: 'Your library', kind: 'library' };
 }
 
 /** The filters along the top: what a tile counts, and which rules it keeps. */
@@ -114,53 +114,47 @@ function UsedIn({ rule, projects, onToggle }: { rule: Rule; projects: Project[];
   );
 }
 
-interface RowProps {
+interface ItemProps {
   rule: Rule;
   origin: Origin;
-  /** In a project, for a rule it does not use yet: put it in. */
-  onAdd?: () => void;
   status: Status | null;
   entries: ReportEntry[];
   path: string;
-  onDelete?: () => void;
+  selected: boolean;
+  onSelect: () => void;
+  /** In a project, for a rule it does not use yet: put it in. */
+  onAdd?: () => void;
   /** In a project: switch the rule on or off for it. */
   onActive?: (on: boolean) => void;
-  /** In the library: the projects that can use it. */
-  projects?: Project[];
-  onToggle?: (projectId: string, on: boolean) => void;
+  /** In the library: "Used in 2 of 5 projects". */
+  used?: string;
 }
 
-/** One rule on one line: where it stands, its name, and its switch. Failures show underneath; the rest opens on click. */
-function RuleRow({ rule, origin, onAdd, status, entries, path, onDelete, onActive, projects, onToggle }: RowProps) {
-  const [open, setOpen] = useState(false);
-  const [sure, setSure] = useState(false);
+/** One rule in the middle list: where it stands, its name and its switch. Everything else is in the panel beside it. */
+function RuleItem({ rule, origin, status, entries, path, selected, onSelect, onAdd, onActive, used }: ItemProps) {
   const s = status ? STATUS[status] : null;
   const inProject = rule.active !== undefined && !onAdd;
-  const used = (rule.project_ids ?? []).length;
-  const body = `rl-more-${rule.id}`;
   return (
-    <li className={`rl-row${status ? ` is-${status}` : ''}${open ? ' is-open' : ''}`}>
+    <li className={`rl-row${status ? ` is-${status}` : ''}${selected ? ' is-sel' : ''}`}>
       <div className="rl-rowhead">
         {s && (
           <span className={`rl-status ${s.tone}`} title={s.label} aria-hidden="true">
             {s.glyph}
           </span>
         )}
-        <button type="button" className="rl-name" aria-expanded={open} aria-controls={body} onClick={() => setOpen(!open)}>
+        <button type="button" className="rl-name" aria-pressed={selected} onClick={onSelect}>
           <strong>{rule.name}</strong>
           {rule.description && <span className="rl-desc">{rule.description}</span>}
         </button>
         <span className="rl-badges">
-          <span className={`rl-origin is-${origin.kind}`} title={origin.kind === 'builtin' || origin.kind === 'library' ? 'A global rule: it can be used in any of your projects' : 'Written for one project'}>
-            {origin.label}
-          </span>
+          <span className={`rl-origin is-${origin.kind}`}>{origin.label}</span>
           {s && status !== 'off' && status !== 'pass' && <span className={`pill ${s.tone}`}>{s.label}</span>}
           <span className={`rl-sev is-${rule.severity}`} title={rule.severity === 'error' ? 'A failure is an error' : 'A failure is a warning'}>
             {rule.severity === 'error' ? 'Error' : 'Warning'}
           </span>
-          {projects && onToggle && (
-            <button type="button" className="rl-usedbtn" aria-expanded={open} aria-controls={body} onClick={() => setOpen(!open)}>
-              Used in {used} of {projects.length} {projects.length === 1 ? 'project' : 'projects'}
+          {used && (
+            <button type="button" className="rl-usedbtn" onClick={onSelect}>
+              {used}
             </button>
           )}
         </span>
@@ -176,65 +170,137 @@ function RuleRow({ rule, origin, onAdd, status, entries, path, onDelete, onActiv
             Use here
           </button>
         )}
-        <button type="button" className="rl-chev" aria-label={open ? 'Hide details' : 'Show details'} aria-expanded={open} aria-controls={body} onClick={() => setOpen(!open)}>
-          <span aria-hidden="true" />
-        </button>
       </div>
       {status !== 'off' && <Failures entries={entries} path={path} />}
-      {open && (
-        <div className="rl-more" id={body}>
-          <dl>
-            <div>
-              <dt>Checks</dt>
-              <dd>{KIND[rule.kind]}</dd>
-            </div>
-            {rule.applies_a && (
-              <div>
-                <dt>{rule.kind === 'single' ? 'Applies to parts where' : 'Part a where'}</dt>
-                <dd><code>{rule.applies_a}</code></dd>
-              </div>
-            )}
-            {rule.kind !== 'single' && rule.applies_b && (
-              <div>
-                <dt>Part b where</dt>
-                <dd><code>{rule.applies_b}</code></dd>
-              </div>
-            )}
-            {rule.formula && (
-              <div>
-                <dt>Must be true</dt>
-                <dd><code>{rule.formula}</code></dd>
-              </div>
-            )}
-            <div>
-              <dt>Source</dt>
-              <dd>{origin.label}</dd>
-            </div>
-          </dl>
-          {status === 'na' && <p className="ws-muted">The parts on this board lack the data this rule needs.</p>}
-          {projects && onToggle && projects.length > 0 && <UsedIn rule={rule} projects={projects} onToggle={onToggle} />}
-          {onDelete && (
-            <div className="rl-acts">
-              {sure ? (
-                <>
-                  <span className="ws-muted">Delete this rule from every project?</span>
-                  <button type="button" className="btn ws-sm" onClick={() => setSure(false)}>
-                    No
-                  </button>
-                  <button type="button" className="btn ws-sm ws-btn-danger" onClick={onDelete}>
-                    Yes, delete
-                  </button>
-                </>
-              ) : (
-                <button type="button" className="btn ws-sm" aria-label={`Delete ${rule.name}`} onClick={() => setSure(true)}>
-                  Delete rule
-                </button>
-              )}
-            </div>
+    </li>
+  );
+}
+
+interface DetailProps {
+  rule: Rule;
+  origin: Origin;
+  group: string;
+  status: Status | null;
+  entries: ReportEntry[];
+  path: string;
+  onAdd?: () => void;
+  onActive?: (on: boolean) => void;
+  onDelete?: () => void;
+  projects?: Project[];
+  onToggle?: (projectId: string, on: boolean) => void;
+}
+
+/** The picked rule in full, beside the list: what it checks, where it fails, and what you can do with it. */
+function RuleDetail({ rule, origin, group, status, entries, path, onAdd, onActive, onDelete, projects, onToggle }: DetailProps) {
+  const [sure, setSure] = useState(false);
+  useEffect(() => setSure(false), [rule.id]);
+  const s = status ? STATUS[status] : null;
+  const inProject = rule.active !== undefined && !onAdd;
+  const passed = entries.filter((e) => e.status === 'passed').length;
+  return (
+    <article className="rl-detail" aria-label={`About ${rule.name}`}>
+      <header>
+        {s && <span className={`pill ${s.tone}`}>{s.label}</span>}
+        <h2>{rule.name}</h2>
+        {rule.description && <p>{rule.description}</p>}
+      </header>
+
+      {inProject && (
+        <label className="rl-detail-switch">
+          <span>
+            <b>{rule.active !== false ? 'Used in this project' : 'Not used in this project'}</b>
+            <small>{rule.active !== false ? 'Checked every time the parts list changes.' : 'Switch it on to check the board with it.'}</small>
+          </span>
+          <span className="rl-switch">
+            <input type="checkbox" role="switch" checked={rule.active !== false} disabled={!onActive} onChange={(e) => onActive?.(e.target.checked)} aria-label={`${rule.name}: used in this project`} />
+            <span aria-hidden="true" />
+          </span>
+        </label>
+      )}
+      {onAdd && (
+        <button type="button" className="btn btn-primary ws-sm rl-detail-add" onClick={onAdd}>
+          <WsIcon name="plus" />
+          Add to this project
+        </button>
+      )}
+
+      {status && status !== 'off' && (
+        <section className="rl-detail-sec">
+          <h3>On this board</h3>
+          {status === 'error' || status === 'warning' ? (
+            <Failures entries={entries} path={path} />
+          ) : status === 'pass' ? (
+            <p className="rl-ok">Passes on {passed === 1 ? '1 check' : `${passed} checks`}.</p>
+          ) : status === 'na' ? (
+            <p className="ws-muted">The parts on this board lack the data this rule needs.</p>
+          ) : (
+            <p className="ws-muted">Not checked yet. Use Check again.</p>
+          )}
+        </section>
+      )}
+
+      <section className="rl-detail-sec">
+        <h3>How it checks</h3>
+        <dl className="rl-facts">
+          <div>
+            <dt>Group</dt>
+            <dd>{group}</dd>
+          </div>
+          <div>
+            <dt>Checks</dt>
+            <dd>{KIND[rule.kind]}</dd>
+          </div>
+          <div>
+            <dt>A failure is</dt>
+            <dd>{rule.severity === 'error' ? 'An error' : 'A warning'}</dd>
+          </div>
+          <div>
+            <dt>Source</dt>
+            <dd>{origin.label}</dd>
+          </div>
+        </dl>
+        {rule.applies_a && (
+          <div className="rl-code">
+            <span>{rule.kind === 'single' ? 'Applies to parts where' : 'Part a where'}</span>
+            <code>{rule.applies_a}</code>
+          </div>
+        )}
+        {rule.kind !== 'single' && rule.applies_b && (
+          <div className="rl-code">
+            <span>Part b where</span>
+            <code>{rule.applies_b}</code>
+          </div>
+        )}
+        {rule.formula && (
+          <div className="rl-code">
+            <span>Must be true</span>
+            <code>{rule.formula}</code>
+          </div>
+        )}
+      </section>
+
+      {projects && onToggle && projects.length > 0 && <UsedIn rule={rule} projects={projects} onToggle={onToggle} />}
+
+      {onDelete && (
+        <div className="rl-acts">
+          {sure ? (
+            <>
+              <span className="ws-muted">Delete this rule from every project?</span>
+              <button type="button" className="btn ws-sm" onClick={() => setSure(false)}>
+                No
+              </button>
+              <button type="button" className="btn ws-sm ws-btn-danger" onClick={onDelete}>
+                Yes, delete
+              </button>
+            </>
+          ) : (
+            <button type="button" className="btn ws-sm ws-danger" aria-label={`Delete ${rule.name}`} onClick={() => setSure(true)}>
+              Delete rule
+            </button>
           )}
         </div>
       )}
-    </li>
+    </article>
   );
 }
 
@@ -411,6 +477,7 @@ export function Rules() {
   const [moved, setMoved] = useState<{ rule: Rule; on: boolean } | null>(null);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [picked, setPicked] = useState<string | null>(null);
   const canEdit = project ? project.role !== 'viewer' : true; // anyone can add to their own library
 
   const load = useCallback(async () => {
@@ -554,6 +621,11 @@ export function Rules() {
         { id: 'unused', label: 'Not used yet', tone: '' },
       ];
   const filtered = q || filter !== 'all' || only !== 'all';
+  // The rule open in the side panel: the one picked, else the first one listed.
+  const visible = shown.flatMap((g) => g.rows);
+  const current = visible.find((x) => x.rule.id === picked) ?? visible[0] ?? null;
+  const addOf = (r: Rule) => (project && canEdit && tab === 'available' ? () => toggle(r, project.id, true) : undefined);
+  const activeOf = (r: Rule, gid: string) => (project && canEdit && gid !== OTHER.id && tab === 'used' ? (on: boolean) => toggle(r, project.id, on) : undefined);
   const checked = ago(report?.evaluated_at);
 
   return (
@@ -637,7 +709,7 @@ export function Rules() {
           </nav>
         </aside>
 
-        <div className="rl-main">
+        <div className="rl-main" role="region" aria-label="Rule list">
           {!rules && !error && <p className="ws-muted">Loading rules...</p>}
           {shown.map((g) => (
             <section key={g.id} className="rl-group" aria-labelledby={`rl-${g.id}`}>
@@ -648,18 +720,18 @@ export function Rules() {
               {g.rows.length ? (
                 <ul className="rl-rows">
                   {g.rows.map(({ rule: r, entries, status }) => (
-                    <RuleRow
+                    <RuleItem
                       key={r.id}
                       rule={r}
                       origin={originOf(r, project?.id, projects)}
-                      onAdd={project && canEdit && tab === 'available' ? () => toggle(r, project.id, true) : undefined}
                       status={status}
                       entries={entries}
                       path={project ? path(project) : ''}
-                      onDelete={!r.builtin && r.created_by === user.id ? () => remove(r) : undefined}
-                      onActive={project && canEdit && g.id !== OTHER.id && tab === 'used' ? (on) => toggle(r, project.id, on) : undefined}
-                      projects={project ? undefined : projects}
-                      onToggle={project ? undefined : (pid, on) => toggle(r, pid, on)}
+                      selected={current?.rule.id === r.id}
+                      onSelect={() => setPicked(r.id)}
+                      onAdd={addOf(r)}
+                      onActive={activeOf(r, g.id)}
+                      used={project ? undefined : `Used in ${(r.project_ids ?? []).length} of ${projects.length} ${projects.length === 1 ? 'project' : 'projects'}`}
                     />
                   ))}
                 </ul>
@@ -679,6 +751,26 @@ export function Rules() {
             </div>
           )}
         </div>
+
+        <aside className="rl-pane" aria-label="Rule details">
+          {current ? (
+            <RuleDetail
+              rule={current.rule}
+              origin={originOf(current.rule, project?.id, projects)}
+              group={groups.find((g) => g.id === groupId(current.rule.category))?.title ?? titleOf(current.rule.category)}
+              status={current.status}
+              entries={current.entries}
+              path={project ? path(project) : ''}
+              onAdd={addOf(current.rule)}
+              onActive={activeOf(current.rule, groupId(current.rule.category))}
+              onDelete={!current.rule.builtin && current.rule.created_by === user.id ? () => remove(current.rule) : undefined}
+              projects={project ? undefined : projects}
+              onToggle={project ? undefined : (pid, on) => toggle(current.rule, pid, on)}
+            />
+          ) : (
+            rules && <p className="ws-muted rl-pane-empty">Pick a rule to see what it checks.</p>
+          )}
+        </aside>
       </div>
 
       {adding && (

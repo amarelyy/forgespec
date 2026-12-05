@@ -46,9 +46,11 @@ describe('rule library', () => {
   it('ticks a rule into a project', async () => {
     const group = await open();
     await userEvent.click(group.getByText(/Used in 1 of 3 projects/));
-    const boat = group.getByRole('checkbox', { name: 'Boat' });
-    expect(group.getByRole('checkbox', { name: 'Plane' })).toBeChecked();
-    expect(group.getByRole('checkbox', { name: 'Shared' })).toBeDisabled(); // view only there
+    // The picked rule opens in the panel beside the list.
+    const pane = within(screen.getByRole('complementary', { name: 'Rule details' }));
+    const boat = pane.getByRole('checkbox', { name: 'Boat' });
+    expect(pane.getByRole('checkbox', { name: 'Plane' })).toBeChecked();
+    expect(pane.getByRole('checkbox', { name: 'Shared' })).toBeDisabled(); // view only there
     await userEvent.click(boat);
     expect(state.setActive).toHaveBeenCalledWith('2', 'a1', true);
     expect(boat).toBeChecked();
