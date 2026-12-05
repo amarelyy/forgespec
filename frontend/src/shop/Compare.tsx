@@ -119,7 +119,7 @@ export function Compare({
 
         <div className="cmp-body" onScroll={(e) => {
             const at = e.currentTarget.scrollTop;
-            setSlim((was) => (was ? at > 120 : at > 320));
+            setSlim((was) => (was ? at > 60 : at > 200));
           }}>
           <div className={`cmp-grid${slim ? ' is-slim' : ''}`} role="group" aria-label="Packages side by side" style={grid}>
             {/* One card per package: what it is, what it costs, and the way to pick it. */}
@@ -134,7 +134,7 @@ export function Compare({
                     </button>
                   )}
                   <span className="cmp-art">
-                    <KitArt kit={kit.id} size={84} />
+                    <KitArt kit={kit.id} size={44} />
                   </span>
                   <strong className="cmp-name">{c.title}</strong>
                   <span className="cmp-tags">
