@@ -221,4 +221,21 @@ create table if not exists exports (
   expires_at timestamptz not null,
   created_at timestamptz not null default now()
 );
+
+create table if not exists shop_orders (
+  id text primary key,
+  number integer not null,
+  user_id text not null references users(id) on delete cascade,
+  kit_id text not null,
+  package_id text,
+  lines jsonb not null default '[]',
+  contact jsonb not null default '{}',
+  subtotal integer not null,
+  shipping integer not null,
+  total integer not null,
+  acknowledged jsonb not null default '[]',
+  status text not null default 'placed',
+  created_at timestamptz not null default now()
+);
+create index if not exists shop_orders_user_idx on shop_orders (user_id);
 `;

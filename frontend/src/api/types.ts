@@ -424,3 +424,80 @@ export interface AuditEntry {
   user_id: string | null;
   user_name: string | null;
 }
+
+// ---- Shop ----
+
+export interface ShopPart {
+  id: string;
+  name: string;
+  blurb: string;
+  /** Rupiah. */
+  price: number;
+  /** Made by the ForgeSpec team. */
+  house?: boolean;
+  specs: Record<string, number>;
+}
+
+export interface ShopSlot {
+  id: string;
+  label: string;
+  qty: number;
+  required: boolean;
+  options: string[];
+}
+
+export interface ShopPackage {
+  id: string;
+  name: string;
+  summary: string;
+  badge?: string;
+  picks: Record<string, string | null>;
+}
+
+export interface ShopKit {
+  id: string;
+  name: string;
+  tagline: string;
+  description: string;
+  tags: string[];
+  slots: ShopSlot[];
+  packages: ShopPackage[];
+}
+
+export interface ShopKitSummary {
+  id: string;
+  name: string;
+  tagline: string;
+  tags: string[];
+  from_price: number;
+  packages: number;
+  house: boolean;
+}
+
+export interface ShopOrderLine {
+  slot: string;
+  part_id: string;
+  qty: number;
+}
+
+export interface ShopContact {
+  name: string;
+  phone: string;
+  address: string;
+  note?: string;
+}
+
+export interface ShopOrder {
+  id: string;
+  number: number;
+  kit_id: string;
+  package_id: string | null;
+  lines: (ShopOrderLine & { name: string; price: number })[];
+  contact: ShopContact;
+  subtotal: number;
+  shipping: number;
+  total: number;
+  acknowledged: string[];
+  status: string;
+  created_at: string;
+}

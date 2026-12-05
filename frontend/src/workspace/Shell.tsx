@@ -21,6 +21,7 @@ const PROJECT: Item[] = [
 const GLOBAL: Item[] = [
   ['library', 'Library', 'library'],
   ['rules', 'Rules', 'rules'],
+  ['shop', 'Shop', 'cart'],
 ];
 
 /** Top bar plus sidebar. Inside a project the sidebar adds the project tools and keeps you in the project. */

@@ -4,6 +4,7 @@ import type {
   Component, CustomPartInput, EvaluationSummary, ExportInfo, ExportOptions, ItemPatch, Member, Notification, ParsedQuantity,
   Project, Role, Rule, RuleBuilderMeta, RuleInput, SearchParams, SearchResult, SubAssembly, Template, User, VersionDiff,
   VersionSummary, CollaboratorHit, InvitationStatus, PendingInvitation, SubAssemblyLayout, SubAssemblyLayoutInput,
+  ShopContact, ShopKit, ShopKitSummary, ShopOrder, ShopOrderLine, ShopPart,
 } from './types';
 
 const p = (id: string) => `/projects/${encodeURIComponent(id)}`;
@@ -196,7 +197,16 @@ export function createEndpoints(http: HttpClient) {
     markAllRead: () => http.post('/notifications/read-all'),
   };
 
-  return { auth, projects, bom, library, rules, versions, subAssemblies, exports, team, invitations, audit, backups, notifications };
+  // ---- Shop ----
+  const shop = {
+    kits: () => http.get<{ kits: ShopKitSummary[] }>('/shop/kits').then((r) => r.kits),
+    kit: (id: string) => http.get<{ kit: ShopKit; parts: ShopPart[]; shipping: number }>(`/shop/kits/${encodeURIComponent(id)}`),
+    order: (input: { kit_id: string; package_id?: string | null; lines: ShopOrderLine[]; contact: ShopContact; acknowledged: string[] }) =>
+      http.post<{ order: ShopOrder }>('/shop/orders', input).then((r) => r.order),
+    orders: () => http.get<{ orders: ShopOrder[] }>('/shop/orders').then((r) => r.orders),
+  };
+
+  return { auth, projects, bom, library, rules, versions, subAssemblies, exports, team, invitations, audit, backups, notifications, shop };
 }
 
 export type ForgeSpecEndpoints = ReturnType<typeof createEndpoints>;

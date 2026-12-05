@@ -13,6 +13,7 @@ import { invitationRoutes } from './modules/invitations/routes';
 import { notificationRoutes } from './modules/notifications/routes';
 import { projectRoutes } from './modules/projects/routes';
 import { rulesRoutes } from './modules/rules/routes';
+import { shopRoutes } from './modules/shop/routes';
 import { subAssemblyRoutes } from './modules/subassemblies/routes';
 import { teamRoutes } from './modules/team/routes';
 import { versionRoutes } from './modules/versions/routes';
@@ -48,6 +49,7 @@ export function createApp(ctx: AppContext) {
   api.use(backupRoutes(ctx));
   api.use(subAssemblyRoutes(ctx));
   api.use(notificationRoutes(ctx));
+  api.use(shopRoutes(ctx));
   app.use('/api/v1', api);
 
   app.use(notFoundHandler);
