@@ -7,7 +7,7 @@ import { newId } from '../../lib/ids';
 import { parse } from '../../lib/validate';
 import { requireAuth, userId } from '../../middleware/auth';
 import { placeOf } from '../geo/places';
-import { fromPrice, KITS, partById, SHIPPING } from './catalog';
+import { fromPrice, KITS, listPrice, partById, SHIPPING } from './catalog';
 import { track } from './tracking';
 
 /** A structured address. In Indonesia it is pinned to a village, whose names and postal code the server fills in. */
@@ -92,7 +92,10 @@ export function shopRoutes(ctx: AppContext) {
 
   r.get('/shop/kits', requireAuth, (_req, res) => {
     res.json({
-      kits: KITS.map((k) => ({ id: k.id, name: k.name, tagline: k.tagline, tags: k.tags, from_price: fromPrice(k), packages: k.packages.length, house: k.packages.some((p) => p.badge) })),
+      kits: KITS.map((k) => {
+        const from = fromPrice(k);
+        return { id: k.id, name: k.name, tagline: k.tagline, tags: k.tags, from_price: from, list_price: listPrice(from), packages: k.packages.length, house: k.packages.some((p) => p.badge) };
+      }),
     });
   });
 

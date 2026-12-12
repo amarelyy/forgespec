@@ -494,6 +494,8 @@ export interface ShopKitSummary {
   tagline: string;
   tags: string[];
   from_price: number;
+  /** The normal price, shown crossed out next to the sale price. */
+  list_price?: number;
   packages: number;
   house: boolean;
 }

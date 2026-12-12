@@ -45,7 +45,7 @@ vi.mock('../ui/api', () => ({
     projects: { list: async () => [] },
     notifications: { list: async () => [] },
     shop: {
-      kits: async () => KITS.map((k) => ({ id: k.id, name: k.name, tagline: k.tagline, tags: k.tags, from_price: 1_000_000, packages: k.packages.length, house: true })),
+      kits: async () => KITS.map((k) => ({ id: k.id, name: k.name, tagline: k.tagline, tags: k.tags, from_price: 1_000_000, list_price: 1_176_000, packages: k.packages.length, house: true })),
       kit: async (id: string) => {
         const kit = KITS.find((k) => k.id === id)!;
         const ids = new Set(kit.slots.flatMap((s) => s.options));
@@ -108,7 +108,23 @@ describe('shop', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Mini drone' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /ForgeSpec hand-built/, pressed: true })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Market flight controller/, pressed: false })).toBeInTheDocument();
-    expect(screen.getByText('Every part works with the others.')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Checks' })).getByText('All clear')).toBeInTheDocument();
+  });
+
+  it('shows the crossed-out normal price on a kit card', async () => {
+    await open();
+    const card = within(await screen.findByRole('link', { name: /Mini drone/ }, { timeout: 4000 }));
+    expect(card.getByText('Normal price', { exact: false }).closest('s')).toHaveTextContent('Rp');
+  });
+
+  it('keeps every spec of a part in a closed dropdown', async () => {
+    await open('/shop/mini-drone');
+    const battery = within(await screen.findByRole('listitem', { name: 'Battery' }, { timeout: 4000 }));
+    const specs = battery.getByText('Specifications').closest('details')!;
+    expect(specs).not.toHaveAttribute('open');
+    await userEvent.click(battery.getByText('Specifications'));
+    expect(specs).toHaveAttribute('open');
+    for (const label of ['Voltage', 'Max voltage', 'Capacity', 'Discharge rate', 'Weight']) expect(within(specs).getByText(label)).toBeInTheDocument();
   });
 
   it('a bigger motor pops a dismissable warning about the battery, with a fix', async () => {
@@ -127,8 +143,9 @@ describe('shop', () => {
     // Still listed in the summary, where the fix swaps the battery.
     const checks = within(screen.getByRole('region', { name: 'Checks' }));
     expect(checks.getByText('Battery too weak for these motors')).toBeInTheDocument();
+    expect(checks.getByText('Conflicted')).toBeInTheDocument();
     await userEvent.click(checks.getByRole('button', { name: /Fix: use 4S 1300/ }));
-    expect(screen.getByText('Every part works with the others.')).toBeInTheDocument();
+    expect(checks.getByText('All clear')).toBeInTheDocument();
     expect(within(screen.getByRole('listitem', { name: 'Battery' })).getByText('4S 1300 mAh 120C LiPo')).toBeInTheDocument();
     expect(screen.getByText(/customised/)).toBeInTheDocument();
   });

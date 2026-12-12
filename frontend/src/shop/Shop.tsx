@@ -28,6 +28,68 @@ const SPECS: [string, (v: number) => string][] = [
 const chips = (p: ShopPart) =>
   SPECS.filter(([k]) => p.specs[k]).slice(0, 4).map(([k, f]) => f(p.specs[k]!));
 
+const yesNo = (v: number) => (v ? 'Yes' : 'No');
+/** Every spec the catalogue holds, as label and value, in a fixed order. Unknown keys fall to the end as they are. */
+const SPEC_ROWS: [string, string, (v: number) => string][] = [
+  ['voltage_v', 'Voltage', (v) => `${v} V`],
+  ['voltage_max_v', 'Max voltage', (v) => `${v} V`],
+  ['supply_v', 'Supply', (v) => `${v} V`],
+  ['boost_v', 'Output', (v) => `${v} V`],
+  ['logic_v', 'Logic level', (v) => `${v} V`],
+  ['logic_min_v', 'Logic min', (v) => `${v} V`],
+  ['logic_max_v', 'Logic max', (v) => `${v} V`],
+  ['vin_min_v', 'Input min', (v) => `${v} V`],
+  ['vin_max_v', 'Input max', (v) => `${v} V`],
+  ['drop_v', 'Voltage drop', (v) => `${v} V`],
+  ['current_a', 'Current', (v) => `${v} A`],
+  ['peak_a', 'Peak current', (v) => `${v} A`],
+  ['stall_a', 'Stall current', (v) => `${v} A`],
+  ['max_a', 'Max discharge', (v) => `${v} A`],
+  ['current_ma', 'Current draw', (v) => `${v} mA`],
+  ['avg_ma', 'Average draw', (v) => `${v} mA`],
+  ['capacity_mah', 'Capacity', (v) => `${v} mAh`],
+  ['c_rating', 'Discharge rate', (v) => `${v}C`],
+  ['solar_w', 'Solar panel', (v) => `${v} W`],
+  ['thrust_g', 'Thrust', (v) => `${v} g`],
+  ['rpm', 'Speed', (v) => `${v} RPM`],
+  ['prop_in', 'Prop size', (v) => `${v}"`],
+  ['adc', 'Analog inputs', (v) => `${v}`],
+  ['uart_free', 'Free UARTs', (v) => `${v}`],
+  ['uart_needed', 'UARTs needed', (v) => `${v}`],
+  ['has_charger', 'Built-in charger', yesNo],
+  ['mains', 'Mains powered', yesNo],
+  ['weight_g', 'Weight', (v) => `${v} g`],
+];
+const specList = (p: ShopPart): [string, string][] => {
+  const known = new Set(SPEC_ROWS.map(([k]) => k));
+  return [
+    ...SPEC_ROWS.filter(([k]) => p.specs[k] !== undefined).map(([k, label, f]): [string, string] => [label, f(p.specs[k]!)]),
+    ...Object.entries(p.specs).filter(([k]) => !known.has(k)).map(([k, v]): [string, string] => [k.replace(/_/g, ' '), String(v)]),
+  ];
+};
+
+/** All of a part's specs, folded away until asked for. */
+function Specs({ part }: { part: ShopPart }) {
+  const rows = specList(part);
+  if (!rows.length) return null;
+  return (
+    <details className="sh-specs">
+      <summary>
+        Specifications
+        <WsIcon name="chevron" />
+      </summary>
+      <dl>
+        {rows.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
+  );
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Shop front
 // ---------------------------------------------------------------------------------------------------------------------
@@ -46,7 +108,7 @@ export function ShopHome() {
       <header className="rl-hero">
         <div>
           <h1>Shop</h1>
-          <p className="sh-lead">Kits with every part a project needs. Pick a package, swap or remove any part, and ForgeSpec checks that what you order works together.</p>
+          <p className="sh-lead">Shop every component and build a kit</p>
         </div>
       </header>
 
@@ -61,20 +123,17 @@ export function ShopHome() {
                 <span className="sh-kit-art">
                   <KitArt kit={k.id} size={88} />
                 </span>
-                <span className="sh-tags">
-                  {k.tags.map((t) => (
-                    <span key={t}>{t}</span>
-                  ))}
-                </span>
                 <strong>{k.name}</strong>
                 <span className="sh-kit-line">{k.tagline}</span>
                 <span className="sh-kit-foot">
+                  {k.list_price && k.list_price > k.from_price && (
+                    <s className="sh-was">
+                      <span className="sr-only">Normal price </span>
+                      {rupiah(k.list_price)}
+                    </s>
+                  )}
                   <span>
                     from <b>{rupiah(k.from_price)}</b>
-                  </span>
-                  <span className="sh-kit-meta">
-                    {plural(k.packages, 'package')}
-                    {k.house && ' · ForgeSpec-made option'}
                   </span>
                 </span>
               </Link>
@@ -120,7 +179,6 @@ export function ShopKit() {
   const [open, setOpen] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [alert, setAlert] = useState<Issue[]>([]);
-  const [undo, setUndo] = useState<{ label: string; pkgId: string; picks: Picks; custom: boolean } | null>(null);
   const [added, setAdded] = useState('');
   const [side, setSide] = useStored('fs.shopside', SIDE_DEFAULT);
   const layoutRef = useRef<HTMLDivElement>(null);
@@ -195,7 +253,6 @@ export function ShopKit() {
     setAlert(fresh.length ? fresh : alert.filter((i) => now.has(i.id)).map((i) => after.issues.find((x) => x.id === i.id)!));
     setPicks(next);
     setCustom(true);
-    setUndo(null);
     setAdded('');
   };
   const set = (slot: string, patch: Partial<Pick>) => edit({ ...picks, [slot]: { ...picks[slot]!, ...patch } });
@@ -210,8 +267,6 @@ export function ShopKit() {
   };
   const choosePackage = (id: string) => {
     if (id === pkgId && !custom) return;
-    const label = custom ? 'your changes' : kit.packages.find((p) => p.id === pkgId)!.name;
-    setUndo({ label, pkgId, picks, custom });
     setPkgId(id);
     setPicks(fromPackage(kit, id));
     setCustom(false);
@@ -219,13 +274,6 @@ export function ShopKit() {
     setAlert([]);
     setOpen(null);
     setAdded('');
-  };
-  const restore = () => {
-    if (!undo) return;
-    setPkgId(undo.pkgId);
-    setPicks(undo.picks);
-    setCustom(undo.custom);
-    setUndo(null);
   };
 
   const pkg = kit.packages.find((p) => p.id === pkgId)!;
@@ -288,25 +336,23 @@ export function ShopKit() {
 
   return (
     <section className="ws-page sh-page sh-kitpage">
-      <nav className="sh-crumbs" aria-label="Breadcrumb">
-        <Link to=".." relative="path">
-          Shop
-        </Link>
-        <span aria-hidden="true">/</span>
-        <span>{kit.name}</span>
-      </nav>
-      <header className="sh-kithead">
-        <KitArt kit={kit.id} size={64} />
+      <header className="rl-hero sh-kithead">
+        <KitArt kit={kit.id} size={56} />
         <div>
+          <nav className="sh-crumbs" aria-label="Breadcrumb">
+            <Link to=".." relative="path">
+              Shop
+            </Link>
+            <span aria-hidden="true">/</span>
+            <span>{kit.name}</span>
+          </nav>
           <h1>{kit.name}</h1>
-          <p>{kit.description}</p>
         </div>
       </header>
 
       <div className={`sh-layout${dragging ? ' is-dragging' : ''}`} ref={layoutRef} style={{ ['--side' as string]: `${side}px` }}>
         <div className="sh-build">
           <div className="sh-pkgbar">
-            <span>{plural(kit.packages.length, 'package')} · pick one, then change any part</span>
             <button type="button" className="btn ws-sm" onClick={() => setComparing(true)}>
               <WsIcon name="compare" />
               Compare packages
@@ -328,16 +374,9 @@ export function ShopKit() {
               );
             })}
           </div>
-          {undo && (
-            <p className="sa-notice" role="status">
-              <span>Switched to {pkg.name}.</span>
-              <button type="button" className="ws-link" onClick={restore}>
-                Undo, back to {undo.label}
-              </button>
-            </p>
-          )}
           {editId && <p className="sh-editing">Editing a kit from your cart. Save it with “Update cart”.</p>}
 
+          <h2 className="sh-rows-title">Components</h2>
           <ul className="sh-rows" aria-label="Parts">
             {kit.slots.map((s) => {
               const pick = picks[s.id]!;
@@ -360,33 +399,28 @@ export function ShopKit() {
                           {part.name}
                           {part.house && <span className="sh-house">ForgeSpec-made</span>}
                         </strong>
-                        <span className="sh-blurb">{part.blurb}</span>
-                        <span className="sh-chips">
-                          {chips(part).map((c) => (
-                            <span key={c}>{c}</span>
-                          ))}
-                        </span>
+                        <Specs key={part.id} part={part} />
                       </>
                     )}
                   </div>
                   <div className="sh-row-side">
+                    {!pick.off && <b className="sh-price">{rupiah(part.price * pick.qty)}</b>}
+                    {/* One column: the quantity box runs as wide as the buttons under it. */}
+                    <div className="sh-ctrl">
                     {pick.off ? (
                       <button type="button" className="btn ws-sm" onClick={() => set(s.id, { off: false })}>
                         {neverPicked ? 'Add' : 'Add back'}
                       </button>
                     ) : (
-                      <>
-                        <b className="sh-price">{rupiah(part.price * pick.qty)}</b>
-                        <span className="sh-qty" role="group" aria-label={`How many: ${s.label}`}>
-                          <button type="button" aria-label={`One less ${s.label}`} disabled={pick.qty <= 1} onClick={() => set(s.id, { qty: pick.qty - 1 })}>
-                            −
-                          </button>
-                          <output aria-live="polite">{pick.qty}</output>
-                          <button type="button" aria-label={`One more ${s.label}`} disabled={pick.qty >= 20} onClick={() => set(s.id, { qty: pick.qty + 1 })}>
-                            +
-                          </button>
-                        </span>
-                      </>
+                      <span className="sh-qty" role="group" aria-label={`How many: ${s.label}`}>
+                        <button type="button" aria-label={`One less ${s.label}`} disabled={pick.qty <= 1} onClick={() => set(s.id, { qty: pick.qty - 1 })}>
+                          <WsIcon name="minus" />
+                        </button>
+                        <output aria-live="polite">{pick.qty}</output>
+                        <button type="button" aria-label={`One more ${s.label}`} disabled={pick.qty >= 20} onClick={() => set(s.id, { qty: pick.qty + 1 })}>
+                          <WsIcon name="plus" />
+                        </button>
+                      </span>
                     )}
                     <span className="sh-acts">
                       {s.options.length > 1 && (
@@ -400,6 +434,7 @@ export function ShopKit() {
                         </button>
                       )}
                     </span>
+                    </div>
                   </div>
                   {isOpen && (
                     <Options
@@ -478,9 +513,9 @@ export function ShopKit() {
 
           <section className="sh-box sh-checks" aria-label="Checks">
             <h2>
-              Checks <span className={result.issues.length ? (errors ? 'is-error' : 'is-warning') : 'is-ok'}>{result.issues.length ? `${result.issues.length} to look at` : 'All clear'}</span>
+              Checks <span className={`sh-verdict ${result.issues.length ? (errors ? 'is-error' : 'is-warning') : 'is-ok'}`}>{result.issues.length ? 'Conflicted' : 'All clear'}</span>
             </h2>
-            {result.issues.length ? (
+            {result.issues.length > 0 && (
               <ul>
                 {result.issues.map((i) => {
                   const fix = fixes.get(i.id);
@@ -493,8 +528,6 @@ export function ShopKit() {
                   );
                 })}
               </ul>
-            ) : (
-              <p className="sh-clear">Every part works with the others.</p>
             )}
           </section>
 
@@ -522,7 +555,6 @@ export function ShopKit() {
           minePkg={pkgId}
           onClose={() => setComparing(false)}
           onUse={(next, pkg, isCustom) => {
-            setUndo({ label: custom ? 'your changes' : kit.packages.find((p) => p.id === pkgId)!.name, pkgId, picks, custom });
             setPkgId(pkg);
             setPicks(next);
             setCustom(isCustom);
@@ -572,7 +604,6 @@ function Options({ kit, parts, picks, slot, current, onPick }: { kit: Kit; parts
               <b>{on ? 'Selected' : signed(p.price * pick.qty - base)}</b>
             </span>
             {p.house && <span className="sh-house">ForgeSpec-made</span>}
-            <span className="sh-blurb">{p.blurb}</span>
             <span className="sh-chips">
               {chips(p).map((c) => (
                 <span key={c}>{c}</span>
