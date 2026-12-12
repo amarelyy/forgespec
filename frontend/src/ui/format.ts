@@ -10,6 +10,39 @@ export function formatSpec(s: SpecValue | undefined): string {
   return `${trim(s.value)}${s.unit ? ` ${unit(s.unit)}` : ''}`;
 }
 
+const PREFIXES: [number, string][] = [[1e9, 'G'], [1e6, 'M'], [1e3, 'k'], [1, ''], [1e-3, 'm'], [1e-6, 'µ'], [1e-9, 'n']];
+const SCALED = new Set(['V', 'A', 'Hz', 'W', 'F', 'H']);
+
+/** A number as people read it on a datasheet: 168 MHz, 240 mA, 3.3 V. Units that do not scale stay as they are. */
+export function readableSpec(s: SpecValue | undefined): string {
+  if (!s || s.value === null) return s?.raw ?? '';
+  const u = s.unit ?? '';
+  if (!SCALED.has(u) || s.value === 0) return formatSpec(s);
+  const abs = Math.abs(s.value);
+  const [div, p] = PREFIXES.find(([d]) => abs >= d) ?? PREFIXES[PREFIXES.length - 1]!;
+  return `${trim(s.value / div)} ${p}${u}`;
+}
+
+const sentence = (t: string) => t.charAt(0).toUpperCase() + t.slice(1).toLowerCase();
+
+/**
+ * One short line that says what a part is ("Humidity/pressure/temperature sensor"), for people who only know it by its
+ * part number. Built from the catalogue name without the part number; distributor names in capitals fall back to the
+ * longer description.
+ */
+export function partBlurb(c: { mpn: string; name: string; category: string; description?: string }): string {
+  const strip = (t: string) => t.replace(new RegExp(`^\\s*${c.mpn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s,:-]*`, 'i'), '').trim();
+  let text = strip(c.name);
+  const shouty = text.length > 3 && text === text.toUpperCase() && /[A-Z]/.test(text);
+  if ((!text || shouty) && c.description) text = strip(c.description);
+  if (text && text === text.toUpperCase() && /[A-Z]{4}/.test(text)) text = sentence(text);
+  if (!text) return CATEGORY_LABEL[c.category] ?? '';
+  text = text.charAt(0).toUpperCase() + text.slice(1);
+  if (text.length <= 110) return text;
+  const cut = text.slice(0, 110);
+  return `${cut.slice(0, cut.lastIndexOf(' ') > 60 ? cut.lastIndexOf(' ') : 110).replace(/[,;:-]+$/, '')}...`;
+}
+
 const val = (c: Component, key: string) => c.specs[key]?.value ?? null;
 
 function range(c: Component, lo: string, hi: string): string | null {

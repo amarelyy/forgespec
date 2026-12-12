@@ -6,6 +6,7 @@ import { conflict, forbidden, notFound } from '../../lib/errors';
 import { parse } from '../../lib/validate';
 import { projectAccess, userId } from '../../middleware/auth';
 import { audit } from '../audit/service';
+import { requireVerified } from '../auth/service';
 import { notify } from '../notifications/service';
 
 const role = z.enum(['viewer', 'editor', 'admin']);
@@ -22,7 +23,7 @@ export function teamRoutes(ctx: AppContext) {
 
   r.get('/projects/:id/members', viewer, async (req, res) => {
     res.json({
-      members: await many(db, `select u.id as user_id, u.name, u.email, m.role, m.created_at from project_members m join users u on u.id = m.user_id where m.project_id = $1 order by m.created_at, u.id`, [req.params.id as string]),
+      members: await many(db, `select u.id as user_id, u.name, u.email, u.username, u.avatar, m.role, m.created_at from project_members m join users u on u.id = m.user_id where m.project_id = $1 order by m.created_at, u.id`, [req.params.id as string]),
     });
   });
 
@@ -30,6 +31,7 @@ export function teamRoutes(ctx: AppContext) {
   r.post('/projects/:id/members', admin, async (req, res) => {
     const { email, role: newRole } = parse(z.object({ email: z.string().email(), role }), req.body);
     const projectId = req.params.id as string;
+    await requireVerified(ctx, userId(req));
     const user = await one<{ id: string; name: string; email: string }>(db, 'select id, name, email from users where email = $1', [email.toLowerCase()]);
     if (!user) throw notFound('User with that email (they need to register first)', 'USER_NOT_FOUND');
     if (await one(db, 'select 1 from project_members where project_id = $1 and user_id = $2', [projectId, user.id])) throw conflict('ALREADY_MEMBER', 'That user is already on this project');

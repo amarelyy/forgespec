@@ -161,7 +161,7 @@ export function History() {
       <header className="rl-hero">
         <div>
           <h1>Version history</h1>
-          <p className="ws-muted">Every commit of {project.name}, who made it and when. Pick two versions to see what changed between them, side by side.</p>
+          <p className="ws-muted">Pick two versions to see what changed between them</p>
         </div>
         {canEdit && (
           <button type="button" className="btn btn-primary ws-sm" onClick={() => setCommitting(true)}>
@@ -176,7 +176,7 @@ export function History() {
 
       {versions?.length === 0 && (
         <div className="rl-none">
-          <p>No versions yet. A commit saves the parts list as it is now, so you can compare against it later.</p>
+          <p>No versions committed</p>
           <span className="rl-top">
             {canEdit && (
               <button type="button" className="btn btn-primary ws-sm" onClick={() => setCommitting(true)}>

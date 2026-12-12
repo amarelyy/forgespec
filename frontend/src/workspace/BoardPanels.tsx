@@ -4,17 +4,22 @@ import { WsIcon } from './icons';
 import { RailGeo, railLabel } from './layout';
 import { Pcb, PCB_COLORS, PcbColor, RAIL_COLORS, Silk, TEXT_SIZES } from './pcb';
 
-function Head({ kind, title, onClose }: { kind: string; title: string; onClose: () => void }) {
+/** The panel's blue title bar for things without a name of their own (a text label). */
+function Head({ kind }: { kind: string }) {
   return (
-    <div className="ws-panel-head">
-      <div>
-        <b>{kind}</b>
-        <h2 className="mono">{title}</h2>
-      </div>
-      <button type="button" className="ws-iconbtn" aria-label={`Close ${kind.toLowerCase()} settings`} onClick={onClose}>
-        <WsIcon name="close" />
-      </button>
+    <div className="pp-bar is-kind">
+      <h2>{kind}</h2>
     </div>
+  );
+}
+
+/** Close sits at the foot of the panel, under everything else. */
+function Foot({ kind, onClose }: { kind: string; onClose: () => void }) {
+  return (
+    <button type="button" className="btn ws-sm bp-close" aria-label={`Close ${kind} settings`} onClick={onClose}>
+      <WsIcon name="close" />
+      Close
+    </button>
   );
 }
 
@@ -38,29 +43,47 @@ function Swatches<T extends string>({ label, value, options, onPick }: { label: 
   );
 }
 
-/** Rename on submit, so a half-typed name never reaches the server. */
-function NameField({ label, value, disabled, onSave }: { label: string; value: string; disabled?: boolean; onSave: (v: string) => Promise<string | void> | string | void }) {
+/**
+ * The blue title bar shows the name itself, with Edit beside it; editing swaps the bar for a field.
+ * Saved on submit, so a half-typed name never reaches the server.
+ */
+function NameBar({ label, value, shown, disabled, onSave }: { label: string; value: string; shown?: string; disabled?: boolean; onSave: (v: string) => Promise<string | void> | string | void }) {
+  const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
   const [error, setError] = useState('');
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const v = draft.trim();
-    if (v === value) return;
-    setError((await onSave(v)) || '');
+    if (!v) return;
+    const problem = v === value ? '' : (await onSave(v)) || '';
+    setError(problem);
+    if (!problem) setEditing(false);
   };
-  return (
-    <form className="bp-name" onSubmit={submit}>
-      <label>
-        {label}
-        <span>
-          <input value={draft} onChange={(e) => (setDraft(e.target.value), setError(''))} disabled={disabled} maxLength={40} />
-          <button type="submit" className="btn ws-sm" disabled={disabled || draft.trim() === value || !draft.trim()}>
-            Save
+  if (!editing) {
+    return (
+      <div className="pp-bar">
+        <h2>{shown ?? value}</h2>
+        {!disabled && (
+          <button type="button" className="pp-barbtn" aria-label={`Edit ${label.toLowerCase()}`} onClick={() => (setDraft(value), setEditing(true))}>
+            Edit
           </button>
-        </span>
-      </label>
+        )}
+      </div>
+    );
+  }
+  return (
+    <>
+      <form className="pp-bar bp-rename" onSubmit={submit}>
+        <input aria-label={label} value={draft} onChange={(e) => (setDraft(e.target.value), setError(''))} maxLength={40} autoFocus />
+        <button type="submit" className="pp-barbtn is-solid" disabled={!draft.trim()}>
+          Save
+        </button>
+        <button type="button" className="pp-x" aria-label="Cancel" onClick={() => (setEditing(false), setError(''))}>
+          <WsIcon name="close" />
+        </button>
+      </form>
       {error && <p className="ws-error" role="alert">{error}</p>}
-    </form>
+    </>
   );
 }
 
@@ -97,19 +120,20 @@ export function RailPanel(p: RailProps) {
   const name = (i: BomItem) => `${i.designator || '—'} ${i.component.mpn}`;
 
   return (
-    <>
-      <Head kind="Rail" title={railLabel(p.rail)} onClose={p.onClose} />
-      <NameField key={p.rail} label="Name" value={p.rail} disabled={!p.canEdit} onSave={p.onRename} />
-      <Swatches
-        label="Colour"
-        value={p.color}
-        options={RAIL_COLORS.map((c, n) => ({ id: c, color: c, name: n === 0 ? 'Theme colour' : c }))}
-        onPick={p.onColor}
-      />
-      <label className="bp-field">
-        Length
-        <input type="number" min={240} step={10} value={Math.round(p.geo.width)} onChange={(e) => Number(e.target.value) >= 240 && p.onLength(Number(e.target.value))} />
-      </label>
+    <div className="bp">
+      <NameBar key={p.rail} label="Rail name" value={p.rail} shown={railLabel(p.rail)} disabled={!p.canEdit} onSave={p.onRename} />
+      <div className="bp-group">
+        <Swatches
+          label="Colour"
+          value={p.color}
+          options={RAIL_COLORS.map((c, n) => ({ id: c, color: c, name: n === 0 ? 'Theme colour' : c }))}
+          onPick={p.onColor}
+        />
+        <label className="bp-field">
+          Length
+          <input type="number" min={240} step={10} value={Math.round(p.geo.width)} onChange={(e) => Number(e.target.value) >= 240 && p.onLength(Number(e.target.value))} />
+        </label>
+      </div>
 
       <section className="bp-sec" aria-label="Parts on this rail">
         <h3>
@@ -126,7 +150,7 @@ export function RailPanel(p: RailProps) {
             ))}
           </ul>
         ) : (
-          <p className="ws-muted">No part has this as its main rail.</p>
+          <p className="ws-muted">No parts yet</p>
         )}
         {extra.length > 0 && (
           <>
@@ -178,7 +202,7 @@ export function RailPanel(p: RailProps) {
         <section className="bp-sec bp-danger" aria-label="Remove rail">
           {main.length ? (
             <>
-              <p className="ws-muted">To delete this rail, move its {main.length === 1 ? 'part' : `${main.length} parts`} first.</p>
+              <p className="ws-muted">Move its parts to delete</p>
               <span className="bp-row">
                 <select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Move every part to">
                   {p.rails
@@ -195,7 +219,7 @@ export function RailPanel(p: RailProps) {
               </span>
             </>
           ) : sure ? (
-            <span className="bp-row">
+            <span className="bp-row bp-confirm">
               <span>Delete {railLabel(p.rail)}?</span>
               <button type="button" className="btn ws-sm" onClick={() => setSure(false)}>
                 No
@@ -211,7 +235,8 @@ export function RailPanel(p: RailProps) {
           )}
         </section>
       )}
-    </>
+      <Foot kind="rail" onClose={p.onClose} />
+    </div>
   );
 }
 
@@ -226,9 +251,8 @@ interface PcbProps {
 
 export function PcbPanel({ pcb, onClose, onChange, onFit, onAddText, onDelete }: PcbProps) {
   return (
-    <>
-      <Head kind="Board" title={pcb.name} onClose={onClose} />
-      <NameField key={pcb.id} label="Name" value={pcb.name} onSave={(v) => onChange({ name: v })} />
+    <div className="bp">
+      <NameBar key={pcb.id} label="Board name" value={pcb.name} onSave={(v) => onChange({ name: v })} />
       <Swatches
         label="Solder mask"
         value={pcb.color}
@@ -245,31 +269,30 @@ export function PcbPanel({ pcb, onClose, onChange, onFit, onAddText, onDelete }:
           <input type="number" min={120} step={10} value={pcb.h} onChange={(e) => Number(e.target.value) >= 120 && onChange({ h: Number(e.target.value) })} />
         </label>
       </div>
-      <span className="bp-row">
+      <div className="bp-stack">
         <button type="button" className="btn ws-sm" onClick={onFit} title="Resize the board round every rail and part">
           Fit to parts
         </button>
         <button type="button" className="btn ws-sm" onClick={onAddText}>
           Add text on it
         </button>
-      </span>
-      <p className="ws-muted bp-hint">Drag the board to move it with everything on it. Drag a corner to resize it.</p>
+      </div>
       <section className="bp-sec bp-danger">
-        <button type="button" className="btn ws-sm ws-danger" onClick={onDelete}>
+        <button type="button" className="btn ws-sm ws-danger" onClick={onDelete} title="The parts on it stay">
           Delete board
         </button>
-        <span className="ws-muted">The parts on it stay.</span>
       </section>
-    </>
+      <Foot kind="board" onClose={onClose} />
+    </div>
   );
 }
 
 export function SilkPanel({ silk, onClose, onChange, onDelete }: { silk: Silk; onClose: () => void; onChange: (patch: Partial<Silk>) => void; onDelete: () => void }) {
   return (
-    <>
-      <Head kind="Text" title={silk.text || 'Text'} onClose={onClose} />
+    <div className="bp">
+      <Head kind="Text" />
       <label className="bp-field">
-        Text
+        <span className="sr-only">Text</span>
         <textarea rows={3} value={silk.text} maxLength={200} onChange={(e) => onChange({ text: e.target.value })} autoFocus />
       </label>
       <fieldset className="bp-seg">
@@ -283,7 +306,7 @@ export function SilkPanel({ silk, onClose, onChange, onDelete }: { silk: Silk; o
       <fieldset className="bp-seg">
         <legend>Style</legend>
         <button type="button" aria-pressed={silk.tone === 'silk'} onClick={() => onChange({ tone: 'silk' })}>
-          Silkscreen (on a board)
+          Silkscreen
         </button>
         <button type="button" aria-pressed={silk.tone === 'ink'} onClick={() => onChange({ tone: 'ink' })}>
           Plain note
@@ -294,6 +317,7 @@ export function SilkPanel({ silk, onClose, onChange, onDelete }: { silk: Silk; o
           Delete text
         </button>
       </section>
-    </>
+      <Foot kind="text" onClose={onClose} />
+    </div>
   );
 }

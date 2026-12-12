@@ -8,7 +8,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
  */
 const Window = lazy(() => import('./AppDemoWindow'));
 
-export const DEMO_STEPS = ['Add a part', 'See the check fail', 'Move it to the right rail', 'Commit a version'] as const;
+export const DEMO_STEPS = ['Add a part', 'See the check fail', 'Move it to the right rail', 'Commit a version', 'Invite a teammate'] as const;
 
 export function AppDemo() {
   const ref = useRef<HTMLElement>(null);

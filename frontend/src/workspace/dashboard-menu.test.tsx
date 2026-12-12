@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const user = { id: 'u1', email: 'a@b.co', name: 'Ana', created_at: '' };
+const user = { id: 'u1', email: 'a@b.co', name: 'Ana', created_at: '', email_verified: true };
 const project = (id: string, name: string, role: string) => ({ id, name, description: '', role, created_at: `2026-01-0${id}`, metrics: { component_count: 1, estimated_cost: 11.2, error_count: 0 } });
 const state = vi.hoisted(() => ({ remove: vi.fn(async () => undefined), send: vi.fn(async () => ({})), accept: vi.fn(async () => ({ invitation: { id: 'i1', status: 'accepted', role: 'editor' }, project_id: 'p9' })) }));
 
@@ -17,6 +17,7 @@ vi.mock('../ui/api', () => ({
       pendingInvitations: async () => [],
       sendInvitation: state.send,
       cancelInvitation: async () => undefined,
+      inviteLinks: async () => [],
     },
     invitations: { accept: state.accept, decline: async () => undefined },
     notifications: {
@@ -65,6 +66,8 @@ describe('project card menu', () => {
     await userEvent.click(screen.getByRole('menuitem', { name: 'Add collaborators' }));
     await userEvent.type(screen.getByRole('searchbox'), 'bu');
     await userEvent.click(await screen.findByRole('button', { name: 'Invite' }));
+    expect(state.send).not.toHaveBeenCalled(); // asks first
+    await userEvent.click(screen.getByRole('button', { name: 'Send invite' }));
     expect(state.send).toHaveBeenCalledWith('1', 'u2', 'editor');
   });
 

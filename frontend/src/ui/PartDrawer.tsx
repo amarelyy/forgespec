@@ -1,17 +1,20 @@
 import { RefObject, useEffect, useRef, useState } from 'react';
-import { CATEGORIES, PartPicture } from './catalog';
+import { CATEGORIES } from './catalog';
+import { PartArt } from './PartArt';
 import { Icon } from './Sprite';
 import { useLibraryResults } from './useLibraryResults';
 import type { useSearch } from './useSearch';
 
 interface Props {
-  inputRef: RefObject<HTMLInputElement | null>;
+  /** Where "Browse parts as guest" puts the keyboard focus: the parts list. */
+  inputRef: RefObject<HTMLDivElement | null>;
   search: ReturnType<typeof useSearch>;
   signedIn: boolean;
-  /** Guests are sent to sign in for anything that writes. */
-  onNeedLogin: (reason: string) => void;
-  /** Fills the search box from outside (the "Try" part numbers); `n` changes on every request. */
+  /** A part picked elsewhere on the page (the parts strip) to open here; `n` changes on every request. */
   request?: { q: string; n: number };
+  /** Opens the workspace, on the chosen part when there is one (guests sign in first). */
+  onOpenWorkspace?: (mpn: string | null) => void;
+  title?: string;
 }
 
 const SCROLL_PX_PER_S = 24;
@@ -94,147 +97,75 @@ function useAutoScroll(listRef: RefObject<HTMLElement | null>, rootRef: RefObjec
 /** Only the main categories as chips; searching finds everything else. */
 const CHIPS = CATEGORIES.filter((c) => ['All', 'Microcontrollers', 'Power', 'Sensors'].includes(c));
 
-export function PartDrawer({ inputRef, search, signedIn, onNeedLogin, request }: Props) {
-  const [query, setQuery] = useState('');
+export function PartDrawer({ inputRef, search, request, onOpenWorkspace, title = 'Component Library' }: Props) {
   const [cat, setCat] = useState('All');
   const [open, setOpen] = useState<string | null>(null);
-  const { groups, loading, failed, warnings, notFound, summary } = useLibraryResults(search, query, cat);
+  const { groups, loading, failed } = useLibraryResults(search, '', cat);
   const rootRef = useRef<HTMLDivElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
+  // A part picked in the strip opens here and scrolls into view.
   useEffect(() => {
     if (!request) return;
-    setQuery(request.q);
     setCat('All');
-    setOpen(null);
-  }, [request]);
-  // Only the untouched sample list scrolls itself: not while searching or reading a part.
-  useAutoScroll(listRef, rootRef, !query.trim() && open === null);
+    setOpen(request.q);
+    requestAnimationFrame(() => inputRef.current?.querySelector(`[data-mpn="${CSS.escape(request.q)}"]`)?.scrollIntoView({ block: 'nearest' }));
+  }, [request, inputRef]);
+  // The list scrolls itself until a part is chosen; then it holds so the visitor can open the workspace.
+  useAutoScroll(inputRef, rootRef, open === null);
 
   const toggle = (id: string) => setOpen((o) => (o === id ? null : id));
+  const chosen = groups.flatMap((g) => g.items).find((p) => p.id === open) ?? null;
 
   return (
-    <div className="drawer" aria-label="Component Library" ref={rootRef}>
+    <div className="drawer" aria-label={title} ref={rootRef}>
       <div className="dr-head">
-        <b>Component Library</b>
-        <span className="tag">{signedIn ? 'Signed in' : 'Guest'}</span>
+        <b>{title}</b>
       </div>
-
-      <label className="search" htmlFor="part-search">
-        <span className="sr-only">Search by manufacturer part number</span>
-        <Icon name="search" />
-        <input
-          id="part-search"
-          ref={inputRef}
-          type="search"
-          placeholder="Search part number"
-          autoComplete="off"
-          spellCheck={false}
-          aria-controls="plist"
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setOpen(null);
-          }}
-        />
-      </label>
 
       <div className="chips" aria-label="Filter by category">
         {CHIPS.map((c) => (
-          <button key={c} type="button" aria-pressed={cat === c} onClick={() => setCat(c)}>
+          <button key={c} type="button" aria-pressed={cat === c} onClick={() => (setCat(c), setOpen(null))}>
             {c}
           </button>
         ))}
       </div>
 
-      <div className="plist" id="plist" ref={listRef} aria-label="Components" aria-live="polite" aria-busy={loading}>
+      <div className="plist" id="plist" ref={inputRef} tabIndex={-1} aria-label="Components" aria-busy={loading}>
         {failed && (
           <div className="pitem-note is-error" role="alert">
-            {failed} Showing the sample list instead.
+            {failed}
           </div>
         )}
-        {warnings.map((w) => (
-          <div key={w} className="pitem-note" role="status">
-            {w}
-          </div>
-        ))}
-
-        {loading && (
-          <div className="pload" aria-label={`Searching distributors for ${query.trim()}`}>
-            <span />
-            <span />
-            <span />
-          </div>
-        )}
-
-        {!loading &&
-          groups.map((g) => (
-            <div key={g.name}>
-              <div className="pgroup">
-                {g.name} <span>{g.items.length}</span>
-              </div>
-              {g.items.map((p) => {
-                const isOpen = open === p.id;
-                return (
-                  <div key={p.id}>
-                    <button type="button" className="pitem" aria-expanded={isOpen} onClick={() => toggle(p.id)}>
-                      <PartPicture kind={p.pic} />
-                      <span style={{ minWidth: 0 }}>
-                        <span className="nm">{p.mpn}</span>
-                        <span className="sp">{p.desc}</span>
-                      </span>
-                      <Icon name="chev" className="chev" />
-                    </button>
-                    {isOpen && (
-                      <div className="pdetail">
-                        {p.rows.map((r) => (
-                          <div key={r.key} className="spec">
-                            <span className="k">{r.key}</span>
-                            <span className="raw">{r.quoted ? `"${r.raw}"` : r.raw}</span>
-                            <span className="val">{r.value}</span>
-                          </div>
-                        ))}
-                        <div className="save">
-                          <span>Read from the distributor listing</span>
-                          {signedIn ? (
-                            <span>Project workspace is the next build step</span>
-                          ) : (
-                            <button type="button" onClick={() => onNeedLogin('Sign in to save parts to a project.')}>
-                              <Icon name="lock" size={14} />
-                              Sign in to save
-                            </button>
-                          )}
-                        </div>
+        {groups.map((g) =>
+          g.items.map((p) => {
+            const isOpen = open === p.id;
+            return (
+              <div key={p.id} data-mpn={p.mpn}>
+                <button type="button" className="pitem" aria-expanded={isOpen} aria-label={p.mpn} onClick={() => toggle(p.id)}>
+                  <PartArt mpn={p.mpn} kind={p.pic} className="pitem-art" silk={false} />
+                  <span className="nm">{p.mpn}</span>
+                  <Icon name="chev" className="chev" />
+                </button>
+                {isOpen && (
+                  <div className="pdetail">
+                    {p.rows.map((r) => (
+                      <div key={r.key} className="spec">
+                        <span className="k">{r.key}</span>
+                        <span className="raw">{r.quoted ? `"${r.raw}"` : r.raw}</span>
+                        <span className="val">{r.value}</span>
                       </div>
-                    )}
+                    ))}
                   </div>
-                );
-              })}
-            </div>
-          ))}
-
-        {!loading && notFound && (
-          <div className="pempty">
-            <strong>Component not found</strong>
-            <p>
-              No result for &ldquo;{query.trim()}&rdquo;
-              {cat !== 'All' ? ` in ${cat}` : ''}. You can add the part yourself.
-            </p>
-            <button
-              type="button"
-              className="btn"
-              disabled={signedIn}
-              title={signedIn ? 'The custom part creator arrives with the project workspace' : undefined}
-              onClick={() => onNeedLogin('Sign in to create a custom part.')}
-            >
-              Create custom part
-            </button>
-          </div>
+                )}
+              </div>
+            );
+          }),
         )}
       </div>
 
       <div className="dr-foot">
-        <span>{summary}</span>
-        <span>Specs from distributor APIs</span>
+        <button type="button" className="btn btn-primary dr-open" title={chosen ? `Open the workspace with ${chosen.mpn}` : undefined} onClick={() => onOpenWorkspace?.(chosen?.mpn ?? null)}>
+          Open workspace
+        </button>
       </div>
     </div>
   );

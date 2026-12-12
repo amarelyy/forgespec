@@ -40,13 +40,12 @@ function fakeApi(search: ForgeSpecApi['library']['search'], over: Partial<{ logi
 // Each test starts on the homepage; the guest flow changes the URL.
 beforeEach(() => window.history.replaceState(null, '', '/'));
 
-const PLACEHOLDER = 'Search part number';
-const drawer = () => within(screen.getByLabelText('Component Library'));
+const drawer = () => within(screen.getByLabelText('Choose part'));
 
 describe('landing page', () => {
   it('shows every section, Sign in and Sign up in the header like GitHub, and no emoji anywhere', () => {
     render(<App api={fakeApi(vi.fn())} />);
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Catch incompatibilities between electrical components');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Catch electrical incompatibilities');
     const header = within(screen.getByRole('banner'));
     expect(header.getByRole('button', { name: 'Sign in' })).toBeVisible();
     expect(header.getByRole('button', { name: 'Sign up' })).toBeVisible();
@@ -58,14 +57,14 @@ describe('landing page', () => {
     expect(hero.getByRole('button', { name: 'Browse parts as guest' })).toBeVisible();
     expect(hero.queryByRole('button', { name: 'Enter Workspace' })).not.toBeInTheDocument();
     expect(hero.getByText(/BME280 sensor is rated 1\.71 to 3\.6 V but is wired to the 5 V rail/)).toBeInTheDocument();
-    expect(screen.getByPlaceholderText(PLACEHOLDER)).toBeVisible();
+    expect(drawer().getByRole('button', { name: 'Open workspace' })).toBeVisible();
     // The old feature wheel and road walkthrough are gone.
     expect(screen.queryByRole('list', { name: 'What you can do' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Watch one sensor go from search to saved' })).not.toBeInTheDocument();
     // One demo of the real workspace, with its steps (no heading of its own).
     expect(screen.getByRole('region', { name: 'ForgeSpec workspace demo' })).toBeInTheDocument();
     const steps = within(screen.getByRole('list', { name: 'What the demo shows' }));
-    for (const t of ['Add a part', 'See the check fail', 'Move it to the right rail', 'Commit a version']) expect(steps.getByText(t)).toBeVisible();
+    for (const t of ['Add a part', 'See the check fail', 'Move it to the right rail', 'Commit a version', 'Invite a teammate']) expect(steps.getByText(t)).toBeVisible();
     expect(screen.getByText('Example project with sample parts and prices.')).toBeVisible();
     // Footer: the ways in, contact, and the team line.
     const footer = within(screen.getByRole('contentinfo'));
@@ -73,96 +72,55 @@ describe('landing page', () => {
     expect(footer.getByRole('button', { name: 'Browse parts as guest' })).toBeVisible();
     expect(footer.getByRole('link', { name: 'GitHub repository' })).toHaveAttribute('href', 'https://github.com/amarelyy/forgespec');
     expect(footer.getByRole('link', { name: 'Report a problem' })).toHaveAttribute('href', 'https://github.com/amarelyy/forgespec/issues');
-    expect(footer.getByText(/2026 ForgeSpec Team/)).toBeVisible();
+    expect(footer.getByRole('link', { name: 'Aurellia Safa Madrim & Ursula Maurentti Amarely' })).toHaveAttribute('href', '/about');
     expect(document.body.textContent).not.toMatch(EMOJI_RE);
   });
 
-  it('lists the sample catalogue offline, with the raw datasheet string next to the parsed value', async () => {
+  it('lists the sample parts with the raw datasheet string next to the parsed value', async () => {
     render(<App api={fakeApi(vi.fn())} />);
-    expect(screen.getByText('14 parts in this sample')).toBeVisible();
-    await userEvent.setup().click(drawer().getByRole('button', { name: /^BME280/ }));
+    await userEvent.setup().click(drawer().getByRole('button', { name: 'BME280' }));
     expect(drawer().getByText('"1.71V ~ 3.6V"')).toBeVisible();
     expect(drawer().getByText('1.71 – 3.6 V')).toBeVisible();
     expect(drawer().getByText('3.6 µA')).toBeVisible();
   });
 
-  it('filters the sample list by category chip, and a single letter does not call the API', async () => {
+  it('filters the parts by category chip without calling the API, and has no search box of its own', async () => {
     const search = vi.fn();
     render(<App api={fakeApi(search)} />);
     const user = userEvent.setup();
-    // Only the main categories get a chip.
+    expect(drawer().queryByRole('searchbox')).not.toBeInTheDocument();
+    expect(drawer().queryByText('Signed in')).not.toBeInTheDocument();
     expect(drawer().queryByRole('button', { name: 'Motors' })).not.toBeInTheDocument();
     await user.click(drawer().getByRole('button', { name: 'Sensors' }));
-    expect(screen.getByText('3 parts in this sample')).toBeVisible();
-    expect(drawer().getByText('MPU-6050')).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'All' }));
-    await user.type(screen.getByRole('searchbox'), 'r');
-    await new Promise((r) => setTimeout(r, 450));
+    expect(drawer().getByRole('button', { name: 'MPU-6050' })).toBeVisible();
+    expect(drawer().queryByRole('button', { name: 'LM7805CT' })).not.toBeInTheDocument();
     expect(search).not.toHaveBeenCalled();
   });
 
-  it('searches the distributor without logging in and shows a parsed detail list', async () => {
-    const search = vi.fn().mockResolvedValue(found([esp]));
-    render(<App api={fakeApi(search)} />);
+  it('opens the workspace on the chosen part, after signing in', async () => {
+    const login = vi.fn().mockResolvedValue({ id: 'u1', email: 'a@b.co', name: 'Ana', created_at: '' });
+    const go = vi.fn();
+    render(<App api={fakeApi(vi.fn(), { login })} onEnterWorkspace={go} />);
     const user = userEvent.setup();
-
-    await user.type(screen.getByRole('searchbox'), 'esp32');
-    const row = await screen.findByRole('button', { name: /ESP32-WROOM-32\s*ESP32 module/ }, { timeout: 2000 });
-    expect(search).toHaveBeenLastCalledWith({ q: 'esp32', limit: 12 });
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument(); // no login wall
-
-    await user.click(row);
-    expect(screen.getByText('Current draw (max)')).toBeVisible();
-    expect(screen.getByText('"500mA"')).toBeVisible();
-    expect(screen.getByText('0.5 A')).toBeVisible();
-    expect(screen.getAllByText('"3.0V ~ 3.6V"')).toHaveLength(2); // min and max rows
-  });
-
-  it('debounces typing and ignores a stale slower response', async () => {
-    let resolveFirst!: (r: SearchResult) => void;
-    const search = vi
-      .fn()
-      .mockImplementationOnce(() => new Promise<SearchResult>((r) => (resolveFirst = r)))
-      .mockResolvedValueOnce(found([{ ...esp, id: 'c2', mpn: 'SECOND' }]));
-    render(<App api={fakeApi(search)} />);
-    const user = userEvent.setup();
-
-    await user.type(screen.getByRole('searchbox'), 'ab');
-    await waitFor(() => expect(search).toHaveBeenCalledTimes(1), { timeout: 1500 });
-    await user.type(screen.getByRole('searchbox'), 'c');
-    expect(await screen.findByText('SECOND', {}, { timeout: 2000 })).toBeVisible();
-    resolveFirst(found([{ ...esp, id: 'c1', mpn: 'FIRST' }]));
-    await new Promise((r) => setTimeout(r, 20));
-    expect(screen.queryByText('FIRST')).not.toBeInTheDocument();
-  });
-
-  it('offers a custom part when nothing is found, and sends guests to sign in for it', async () => {
-    const search = vi.fn().mockResolvedValue(found([], { not_found: true, message: 'Component not found', suggestion: 'create_custom_part' }));
-    render(<App api={fakeApi(search)} />);
-    const user = userEvent.setup();
-    await user.type(screen.getByRole('searchbox'), 'zzzz');
-    expect(await screen.findByText('Component not found', {}, { timeout: 2000 })).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Create custom part' }));
-    expect(await screen.findByRole('dialog')).toHaveTextContent('Sign in to create a custom part.');
-  });
-
-  it('shows a readable error and falls back to the sample list when the server is unreachable', async () => {
-    const search = vi.fn().mockRejectedValue(new ApiError(0, 'NETWORK_ERROR', 'down'));
-    render(<App api={fakeApi(search)} />);
-    await userEvent.setup().type(screen.getByRole('searchbox'), 'lm7805');
-    expect(await screen.findByRole('alert', {}, { timeout: 2000 })).toHaveTextContent('Cannot reach the ForgeSpec server');
-    expect(drawer().getByText('LM7805CT')).toBeVisible(); // the sample list still works
+    await user.click(drawer().getByRole('button', { name: 'BME280' }));
+    await user.click(drawer().getByRole('button', { name: 'Open workspace' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Sign in to open your workspace.');
+    await user.type(within(dialog).getByLabelText('Email'), 'a@b.co');
+    await user.type(within(dialog).getByLabelText('Password'), 'password123');
+    await user.click(within(dialog).getByRole('button', { name: 'Sign In' }));
+    await waitFor(() => expect(go).toHaveBeenCalledWith('/library?q=BME280'));
   });
 
   it('guests are asked to sign in only when they try to save, and signing in updates the header', async () => {
     const login = vi.fn().mockResolvedValue({ id: 'u1', email: 'a@b.co', name: 'Ana', created_at: '' });
     render(<App api={fakeApi(vi.fn(), { login })} />);
     const user = userEvent.setup();
-    await user.click(drawer().getByRole('button', { name: /^BME280/ }));
-    await user.click(screen.getByRole('button', { name: /Sign in to save/ }));
+    await user.click(drawer().getByRole('button', { name: 'BME280' }));
+    await user.click(drawer().getByRole('button', { name: 'Open workspace' }));
 
     const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('Sign in to save parts to a project.');
+    expect(dialog).toHaveTextContent('Sign in to open your workspace.');
     expect(within(dialog).getByRole('button', { name: 'Continue with Google' })).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Continue with GitHub' })).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText('Email'), 'a@b.co');
@@ -188,8 +146,8 @@ describe('landing page', () => {
     const pages = within(screen.getByRole('navigation', { name: 'Pages' }));
     expect(pages.getByRole('link', { name: 'Home' })).toBeVisible();
     expect(pages.getByText('Settings')).toBeVisible();
-    expect(pages.getByText(/Account Profile/)).toHaveAttribute('aria-disabled', 'true');
-    expect(pages.getByText(/System Settings/)).toHaveAttribute('aria-disabled', 'true');
+    expect(pages.getByRole('link', { name: 'Account settings' })).toHaveAttribute('href', '/settings');
+    expect(pages.getByRole('menuitem', { name: /(Dark|Light) mode/ })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Log Out' }));
     expect(await within(screen.getByRole('banner')).findByRole('button', { name: 'Sign in' })).toBeVisible();
   });
@@ -199,7 +157,7 @@ describe('landing page', () => {
     (api.auth.register as ReturnType<typeof vi.fn>).mockRejectedValue(new ApiError(422, 'VALIDATION_ERROR', 'bad', [{ path: 'password', message: 'at least 8 characters' }]));
     render(<App api={api} />);
     const user = userEvent.setup();
-    await user.click(screen.getAllByRole('button', { name: 'Sign Up' })[0]);
+    await user.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Sign up' }));
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getByLabelText('Name'), 'Ana');
     await user.type(within(dialog).getByLabelText('Email'), 'a@b.co');
@@ -230,10 +188,10 @@ describe('landing page', () => {
     expect(signIn).toHaveFocus();
   });
 
-  it('every guest button takes you to the Component Library search on this page', async () => {
+  it('every guest button takes you to the Component Library on this page', async () => {
     render(<App api={fakeApi(vi.fn())} />);
     const user = userEvent.setup();
-    const box = screen.getByPlaceholderText(PLACEHOLDER);
+    const box = drawer().getByLabelText('Components');
     for (const b of screen.getAllByRole('button', { name: 'Browse parts as guest' })) {
       await user.click(b);
       expect(box).toHaveFocus();
@@ -249,10 +207,12 @@ describe('header navigation', () => {
   it('has the logo as the Home link, and five tabs: four menus from the site map and How it works', async () => {
     render(<App api={fakeApi(vi.fn())} />);
     const user = userEvent.setup();
-    expect(within(screen.getByRole('banner')).getByRole('link', { name: 'ForgeSpec, home' })).toHaveAttribute('href', '#top');
+    expect(within(screen.getByRole('banner')).getByRole('link', { name: 'ForgeSpec, home' })).toHaveAttribute('href', '/');
     expect(main().queryByRole('link', { name: 'Home' })).not.toBeInTheDocument();
-    for (const t of ['Product', 'Dashboard', 'Component Library', 'Resources']) expect(main().getByRole('button', { name: t })).toBeVisible();
-    expect(main().getByRole('link', { name: 'How it works' })).toHaveAttribute('href', '#demo');
+    for (const t of ['Product', 'Dashboard', 'Component Library']) expect(main().getByRole('button', { name: t })).toBeVisible();
+    expect(main().getByRole('link', { name: 'How it works' })).toHaveAttribute('href', '/#demo');
+    expect(main().getByRole('link', { name: 'About' })).toHaveAttribute('href', '/about');
+    expect(main().queryByRole('button', { name: 'Resources' })).not.toBeInTheDocument();
 
     const dash = main().getByRole('button', { name: 'Dashboard' });
     expect(dash).toHaveAttribute('aria-expanded', 'false');
@@ -271,9 +231,8 @@ describe('header navigation', () => {
     }
     expect(product.getByText('Opens from a project')).toBeVisible();
 
-    await user.hover(main().getByRole('button', { name: 'Resources' }));
-    const resources = within(document.getElementById('sn-resources')!);
-    expect(resources.getByRole('link', { name: /^GitHub repository/ })).toHaveAttribute('href', 'https://github.com/amarelyy/forgespec');
+    // The GitHub links live in the footer now.
+    expect(within(screen.getByRole('contentinfo')).getByRole('link', { name: /^GitHub repository/ })).toHaveAttribute('href', 'https://github.com/amarelyy/forgespec');
     expect(document.body.textContent).not.toMatch(EMOJI_RE);
   });
 
@@ -287,7 +246,7 @@ describe('header navigation', () => {
 
     await user.click(main().getByRole('button', { name: 'Component Library' }));
     await user.click(main().getByRole('button', { name: /^Search components/ }));
-    expect(screen.getByPlaceholderText(PLACEHOLDER)).toHaveFocus();
+    expect(drawer().getByLabelText('Components')).toHaveFocus();
   });
 });
 
@@ -385,12 +344,15 @@ describe('hero sign-up', () => {
 });
 
 describe('hero board tour', () => {
-  it('plays on its own with no text box and no pause button; the headline sits on the board', () => {
+  it('plays on its own with no text box and no pause button; the headline sits beside the board', () => {
     render(<App api={fakeApi(vi.fn())} />);
     const hero = within(document.getElementById('hero')!);
     expect(screen.queryByRole('group', { name: 'Board tour' })).not.toBeInTheDocument();
     expect(hero.queryByRole('button', { name: /board tour/ })).not.toBeInTheDocument();
-    expect(document.querySelector('.hero-board #hero-title')).not.toBeNull();
+    // The sketch: board (with the sign-up under it) on one side, the headline on the other.
+    expect(document.querySelector('.hero-grid > .hero-left .hero-board')).not.toBeNull();
+    expect(document.querySelector('.hero-grid > .hero-text .join')).not.toBeNull(); // sign-up centred under both
+    expect(document.querySelector('.hero-grid > #hero-title')).not.toBeNull();
   });
 });
 
@@ -440,12 +402,21 @@ describe('workspace entry', () => {
 });
 
 describe('library section', () => {
-  it('has Browse parts as guest and Sign Up next to the heading', async () => {
-    render(<App api={fakeApi(vi.fn())} />);
+  it('starts a blank component in the part creator, after signing in', async () => {
+    const go = vi.fn();
+    render(<App api={fakeApi(vi.fn())} onEnterWorkspace={go} />);
     const user = userEvent.setup();
-    const section = within(document.getElementById('library')!);
-    await user.click(section.getByRole('button', { name: 'Sign Up' }));
-    expect(await screen.findByRole('dialog', { name: 'Create your account' })).toBeVisible();
+    const blank = within(screen.getByLabelText('Blank component'));
+    await user.click(blank.getByRole('button', { name: 'Start blank' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Sign in to make a part.');
+    expect(go).not.toHaveBeenCalled();
+  });
+
+  it('shows the About page with both of us and our roles', () => {
+    render(<App api={fakeApi(vi.fn())} page="about" />);
+    for (const name of ['Aurellia Safa Madrim', 'Ursula Maurentti Amarely']) expect(screen.getByRole('heading', { name })).toBeVisible();
+    expect(screen.getByText('24/533008/TK/59050')).toBeVisible();
+    expect(screen.getByText('Frontend and DevOps')).toBeVisible();
   });
 });
 

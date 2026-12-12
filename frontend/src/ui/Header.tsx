@@ -1,5 +1,6 @@
 import type { ForgeSpecApi, User } from '../index';
 import { HeaderSearch } from './HeaderSearch';
+import { ThemeToggle } from './ThemeToggle';
 import { Wordmark } from './Sprite';
 import { SiteNav } from './SiteNav';
 import { UserMenu } from './UserMenu';
@@ -21,7 +22,7 @@ export function Header({ api, user, onSignIn, onSignUp, onLogout, onNeedLogin, o
   return (
     <header className="nav">
       <div className="wrap">
-        <a className="logo" href="#top" aria-label="ForgeSpec, home">
+        <a className="logo" href="/" aria-label="ForgeSpec, home">
           <Wordmark />
         </a>
 
@@ -29,6 +30,7 @@ export function Header({ api, user, onSignIn, onSignUp, onLogout, onNeedLogin, o
 
         <div className="nav-end">
           <HeaderSearch api={api} signedIn={!!user} onNeedLogin={onNeedLogin} onLibrary={onLibrary} />
+          <ThemeToggle />
           <nav className="nav-cta" aria-label="Account">
             {user ? (
               <>

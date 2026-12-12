@@ -78,12 +78,21 @@ const SCRIPT: Phase[] = [
   { ms: 1300, caption: 3 }, //                         14 commit window, typing
   { ms: 600, caption: 3, target: 'save' }, //          15 cursor to Commit in the window
   { ms: 260, caption: 3, target: 'save', down: true }, //16 click
-  { ms: 3200, caption: 3 }, //                         17 saved
+  { ms: 1800, caption: 3 }, //                         17 saved
+  { ms: 800, caption: 4, target: 'invite' }, //        18 cursor to Invite
+  { ms: 260, caption: 4, target: 'invite', down: true }, //19 click
+  { ms: 1000, caption: 4 }, //                         20 invite window, typing a name
+  { ms: 700, caption: 4, target: 'inv-pick' }, //      21 cursor to Invite on the result
+  { ms: 260, caption: 4, target: 'inv-pick', down: true }, //22 click
+  { ms: 700, caption: 4, target: 'inv-send' }, //      23 asked to confirm, cursor to Send invite
+  { ms: 260, caption: 4, target: 'inv-send', down: true }, //24 click
+  { ms: 2800, caption: 4 }, //                         25 sent
 ];
+const TEAMMATE = 'Budi';
 const REDUCED = 7; // reduced motion: hold on the moment the check fails
 
 const SIDE: [string, WsIconName, boolean?][] = [
-  ['BOM', 'bom', true], ['History', 'history'], ['Checks', 'compatibility'], ['Sub-asm', 'sub'], ['Export', 'export'], ['Library', 'library'], ['Rules', 'rules'],
+  ['BOM', 'bom', true], ['History', 'history'], ['Sub-asm', 'sub'], ['Team', 'team'], ['Export', 'export'], ['Library', 'library'], ['Rules', 'rules'],
 ];
 
 interface Props {
@@ -120,11 +129,11 @@ export default function AppDemoWindow({ playing, reduce, onStep }: Props) {
   useEffect(() => onStep(SCRIPT[phase]!.caption), [phase, onStep]);
 
   // Typing in the two windows, one character at a time.
-  const typing = phase === 3 ? 'BME280' : phase === 14 ? COMMIT_MSG : '';
+  const typing = phase === 3 ? 'BME280' : phase === 14 ? COMMIT_MSG : phase === 20 ? TEAMMATE.toLowerCase() : '';
   useEffect(() => {
     setTyped(0);
     if (!typing || !playing) return;
-    const per = phase === 3 ? 110 : 34;
+    const per = phase === 3 || phase === 20 ? 110 : 34;
     const id = window.setInterval(() => setTyped((n) => (n >= typing.length ? n : n + 1)), per);
     return () => clearInterval(id);
   }, [typing, phase, playing]);
@@ -146,7 +155,9 @@ export default function AppDemoWindow({ playing, reduce, onStep }: Props) {
   const addOpen = phase >= 3 && phase <= 6;
   const pickerOpen = phase === 9 || phase === 10;
   const commitOpen = phase >= 14 && phase <= 16;
-  const saved = phase === 17;
+  const saved = phase >= 17 && phase <= 19;
+  const inviteOpen = phase >= 20;
+  const inviteSent = phase === 25;
   const step = SCRIPT[phase]!;
 
   // The cursor glides to whatever the script points at.
@@ -186,7 +197,11 @@ export default function AppDemoWindow({ playing, reduce, onStep }: Props) {
                 <button type="button" aria-pressed="false">Split</button>
                 <button type="button" aria-pressed="false">List</button>
               </div>
-              <span className="ws-role">owner</span>
+              <span className="ws-role">admin</span>
+              <button type="button" className={`btn ws-sm ws-invite${step.down && step.target === 'invite' ? ' is-down' : ''}`} data-demo="invite">
+                <WsIcon name="team" />
+                Invite
+              </button>
               <button type="button" className={`btn btn-primary ws-sm${step.down && step.target === 'commit' ? ' is-down' : ''}`} data-demo="commit">
                 Commit
               </button>
@@ -216,7 +231,8 @@ export default function AppDemoWindow({ playing, reduce, onStep }: Props) {
           </nav>
 
           <main className="ws-main">
-            <div className="ws-board">
+            {/* The demo always shows the side panel (board checks, then the sensor). */}
+            <div className="ws-board has-panel">
               <div className="ws-stage view-canvas">
                 <div className="ws-canvas">
                   <BoardCanvas
@@ -342,6 +358,54 @@ export default function AppDemoWindow({ playing, reduce, onStep }: Props) {
                     </button>
                   </div>
                 )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {inviteOpen && (
+          <div className="demo-backdrop">
+            <div className="dialog ws-modal demo-modal">
+              <div className="ws-modal-body">
+                <div className="ws-modal-head">
+                  <h2>Add collaborators to Line follower</h2>
+                  <span className="ws-iconbtn">
+                    <WsIcon name="close" />
+                  </span>
+                </div>
+                <div className="ws-form">
+                  <label>
+                    Name or email
+                    <input readOnly value={phase === 20 ? TEAMMATE.toLowerCase().slice(0, typed) : TEAMMATE.toLowerCase()} />
+                  </label>
+                </div>
+                {phase >= 21 && (
+                  <ul className="ws-people">
+                    <li className={phase === 23 || phase === 24 ? 'is-asking' : undefined}>
+                      <span className="who">
+                        <strong>{TEAMMATE} Santoso</strong>
+                        <small>budi@example.com</small>
+                      </span>
+                      {inviteSent ? (
+                        <span className="ws-role">Invited</span>
+                      ) : phase >= 23 ? (
+                        <span className="tm-confirm">
+                          <span>
+                            Invite as <b>Editor</b>?
+                          </span>
+                          <button type="button" className={`btn btn-primary ws-sm${phase === 24 ? ' is-down' : ''}`} data-demo="inv-send">
+                            Send invite
+                          </button>
+                        </span>
+                      ) : (
+                        <button type="button" className={`btn ws-sm${phase === 22 ? ' is-down' : ''}`} data-demo="inv-pick">
+                          Invite
+                        </button>
+                      )}
+                    </li>
+                  </ul>
+                )}
+                {inviteSent && <p className="tm-ok">Invitation sent to {TEAMMATE}. They join when they accept it.</p>}
               </div>
             </div>
           </div>

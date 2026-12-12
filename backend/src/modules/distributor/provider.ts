@@ -17,4 +17,6 @@ export interface DistributorPart {
 export interface DistributorProvider {
   readonly name: string;
   search(query: string, limit: number): Promise<DistributorPart[]>;
+  /** How many products the distributor lists in total, when it can say. */
+  catalogSize?(): Promise<number>;
 }

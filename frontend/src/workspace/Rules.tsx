@@ -48,10 +48,10 @@ function statusOf(rule: Rule, entries: ReportEntry[]): Status {
 /** Where a rule comes from: built in for everyone, written in one project, or kept in someone's library. */
 type Origin = { label: string; kind: 'builtin' | 'here' | 'project' | 'library' };
 function originOf(rule: Rule, projectId: string | undefined, projects: Project[]): Origin {
-  if (rule.builtin) return { label: 'Global · built in', kind: 'builtin' };
+  if (rule.builtin) return { label: 'Built-in', kind: 'builtin' };
   if (rule.project_id && rule.project_id === projectId) return { label: 'Made in this project', kind: 'here' };
   if (rule.project_id) return { label: `Made in ${projects.find((p) => p.id === rule.project_id)?.name ?? 'another project'}`, kind: 'project' };
-  return { label: 'Global · your library', kind: 'library' };
+  return { label: 'Global', kind: 'library' };
 }
 
 /** The filters along the top: what a tile counts, and which rules it keeps. */
@@ -561,11 +561,6 @@ export function Rules() {
       <header className="rl-hero">
         <div>
           <h1>{project ? 'Rules and checks' : 'Global rule library'}</h1>
-          <p className="ws-muted">
-            {project
-              ? `The rules ${project.name} uses run on its parts every time the parts list changes. Global rules from your library can be added here too.`
-              : 'Global rules: the built-in ones and every rule you wrote. A rule added here is in no project yet: open it and tick the projects that should use it. Rules added inside a project are on there and show up here too.'}
-          </p>
         </div>
         <div className="rl-top">
           {project && checked && <span className="ws-muted rl-when">Checked {checked}</span>}
@@ -643,7 +638,6 @@ export function Rules() {
             <section key={g.id} className="rl-group" aria-labelledby={`rl-${g.id}`}>
               <header>
                 <h2 id={`rl-${g.id}`}>{g.title}</h2>
-                <span className="ws-muted">{g.about}</span>
               </header>
               {g.rows.length ? (
                 <ul className="rl-rows">

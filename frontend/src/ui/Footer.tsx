@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { TEAM } from './About';
 import { MenuVisual } from './MenuVisual';
 import { siteMenus } from './siteMap';
 import type { SiteItem } from './siteMap';
@@ -139,7 +140,12 @@ export function Footer({ signedIn, onNeedLogin, onLibrary, onGuest, onEnterWorks
         <a className="logo" href="#top" aria-label="ForgeSpec, back to top">
           <Wordmark />
         </a>
-        <span>&copy; 2026 ForgeSpec Team</span>
+        <span>
+          &copy; 2026 ForgeSpec &middot; Made by{' '}
+          <a href="/about">
+            {TEAM.map((p) => p.name).join(' & ')}
+          </a>
+        </span>
       </div>
     </footer>
   );

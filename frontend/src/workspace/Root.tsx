@@ -6,9 +6,9 @@ import { RouteBoundary } from '../ui/ErrorBoundary';
 // The workspace (and its canvas library) is only downloaded when someone opens it.
 const WorkspaceRoutes = lazy(() => import('./WorkspaceRoutes'));
 
-function Landing() {
+function Landing({ page }: { page?: 'about' }) {
   const navigate = useNavigate();
-  return <App onEnterWorkspace={(to) => navigate(to ?? '/dashboard')} />;
+  return <App page={page} onEnterWorkspace={(to) => navigate(to ?? '/dashboard')} />;
 }
 
 export function Root() {
@@ -17,6 +17,7 @@ export function Root() {
       <RouteBoundary>
       <Routes>
         <Route path="/" element={<Landing />} />
+        <Route path="/about" element={<Landing page="about" />} />
         <Route
           path="/*"
           element={

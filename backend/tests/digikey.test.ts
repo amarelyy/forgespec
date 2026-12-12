@@ -135,6 +135,36 @@ describe('DigiKey provider', () => {
     expect(JSON.stringify(failed.body)).not.toContain('quota');
   });
 
+  it('keeps distributor hits whose name does not contain the search words', async () => {
+    const { ctx, signup, as } = await testApp();
+    const { DistributorAdapter } = await import('../src/modules/distributor/adapter');
+    ctx.distributor = new DistributorAdapter(ctx.db, new DigiKeyProvider('id-1', 'secret-1'));
+    const user = as((await signup()).token);
+
+    // DigiKey's short name is "IC REG LINEAR 5V 1.5A TO220AB": it never contains the words "linear regulator" in a row.
+    fakeDigiKey({ Products: [regulator] });
+    const res = await user.get('/components/search?q=linear%20regulator');
+    expect(res.body.results.map((c: { mpn: string }) => c.mpn)).toContain('L7805CV');
+  });
+
+  it('reports the catalogue size from the category counts, asking DigiKey once a day', async () => {
+    const { ctx, api } = await testApp();
+    const { DistributorAdapter } = await import('../src/modules/distributor/adapter');
+    ctx.distributor = new DistributorAdapter(ctx.db, new DigiKeyProvider('id-1', 'secret-1'));
+
+    const fetch = fakeDigiKey({ Categories: [{ ProductCount: 1_200_000 }, { ProductCount: 850_000 }, {}] });
+    expect((await api.get('/api/v1/components/catalog-size')).body).toEqual({ total: 2_050_000, source: 'digikey' });
+    await api.get('/api/v1/components/catalog-size');
+    expect(fetch.mock.calls.filter(([url]) => url.endsWith('/search/categories'))).toHaveLength(1);
+  });
+
+  it('falls back to the saved parts when the distributor cannot count', async () => {
+    const { api } = await testApp(); // mock distributor: no catalogue size
+    const res = await api.get('/api/v1/components/catalog-size');
+    expect(res.body.source).toBe('library');
+    expect(typeof res.body.total).toBe('number');
+  });
+
   it('is only chosen when both keys are set', () => {
     const base = loadConfig().distributor;
     expect(() => createProvider({ ...base, provider: 'digikey', digikeyClientId: undefined, digikeyClientSecret: undefined })).toThrow('DIGIKEY_CLIENT_ID');

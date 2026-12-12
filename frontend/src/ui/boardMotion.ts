@@ -695,11 +695,11 @@ export function initHeroBoard(container: HTMLElement, { reduce, onPart, onReady 
     // Width decides on narrow stages, height on wide ones.
     const half = Math.tan(THREE.MathUtils.degToRad(15));
     // Wide screens: well back, so the board is small and the headline around it leads. Phones: closer, it stands alone.
-    const dist = Math.max(5.1 / (half * camera.aspect), 3.95 / half) * (w > 760 ? 1.27 : 1.05);
+    // The board has its own column now, so it fills it (a little air for the turn).
+    const dist = Math.max(5.1 / (half * camera.aspect), 3.95 / half) * 1.05;
     const elev = THREE.MathUtils.degToRad(34);
-    // Wide screens: the camera slides right (and keeps looking straight ahead), so the board shows a little left of
-    // centre at exactly the same angle; the headline (.hero-title) is shifted to match.
-    const offX = w > 760 ? 1.95 : 0;
+    // Centred in its column at the same viewing angle.
+    const offX = 0;
     camera.position.set(offX, Math.sin(elev) * dist, Math.cos(elev) * dist);
     camera.lookAt(offX, 0.2, 0);
     camera.updateProjectionMatrix();
