@@ -18,7 +18,7 @@ export const TEAM: Person[] = [
     name: 'Ursula Maurentti Amarely',
     nim: '24/533008/TK/59050',
     role: 'Frontend and DevOps',
-    did: ['Vercel deployment', 'Dockerfile and Compose', 'GitHub sign-in', 'Board editor: rails and PCBs'],
+    did: ['Vercel deployment', 'Dockerfile and docker-compose', 'CI/CD setup', 'GitHub sign-in', 'Board editor (rails and PCB boards)', 'Mini e-commerce feature', 'Workspace feature'],
   },
 ];
 
