@@ -56,6 +56,7 @@ const WRONG_RAIL: ItemIssue = {
 };
 const COMMIT_MSG = 'Move BME280 to the 3.3 V rail';
 const LINKS: [string, string][] = [['ldo', 'mcu']];
+// The demo board is a still picture: no joints, boards, text or custom rail colours.
 
 // ---------- the script ----------
 type Phase = { ms: number; caption: number; target?: string; down?: boolean };
@@ -223,6 +224,21 @@ export default function AppDemoWindow({ playing, reduce, onStep }: Props) {
                     selected={selected}
                     canEdit
                     links={LINKS}
+                    joints={{}}
+                    rotations={{}}
+                    shifts={{}}
+                    pcbs={[]}
+                    silks={[]}
+                    railColors={{}}
+                    picked={null}
+                    onTap={() => undefined}
+                    onDrop={() => undefined}
+                    onJointMove={() => undefined}
+                    onJointRemove={() => undefined}
+                    onShift={() => undefined}
+                    onPick={() => undefined}
+                    onPcbResize={() => undefined}
+                    onGroupMove={() => undefined}
                     onSelect={() => undefined}
                     onWire={() => undefined}
                     onUnwire={() => undefined}
