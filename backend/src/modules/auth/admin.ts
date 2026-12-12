@@ -15,8 +15,12 @@ export interface AdminAccount {
  */
 export async function ensureAdminUser(db: Db, admin: AdminAccount): Promise<'created' | 'exists'> {
   const email = admin.email.trim().toLowerCase();
-  if (await one(db, 'select id from users where email = $1', [email])) return 'exists';
+  // The operator chose this address in the server's settings, so it counts as verified (it may not receive mail).
+  if (await one(db, 'select id from users where email = $1', [email])) {
+    await db.query('update users set email_verified_at = coalesce(email_verified_at, now()) where email = $1', [email]);
+    return 'exists';
+  }
   const hash = await bcrypt.hash(admin.password, 10);
-  await db.query('insert into users (id, email, name, password_hash) values ($1,$2,$3,$4)', [newId(), email, admin.name.trim() || 'Admin', hash]);
+  await db.query('insert into users (id, email, name, password_hash, email_verified_at) values ($1,$2,$3,$4,now())', [newId(), email, admin.name.trim() || 'Admin', hash]);
   return 'created';
 }

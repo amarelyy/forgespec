@@ -32,7 +32,7 @@ export function Dashboard() {
 
       {error && <p className="ws-error" role="alert">{error}</p>}
       {!projects && !error && <p className="ws-muted">Loading projects...</p>}
-      {projects?.length === 0 && <p className="ws-muted">No projects yet. Create one to start a bill of materials.</p>}
+      {projects?.length === 0 && <p className="ws-muted">No projects yet</p>}
 
       <ul className="ws-cards">
         {projects?.map((p) => (

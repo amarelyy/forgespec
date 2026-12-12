@@ -9,7 +9,29 @@ export interface User {
   id: string;
   email: string;
   name: string;
+  /** Chosen @handle, lower-case; null until the person sets one. */
+  username?: string | null;
+  /** Profile picture as a data URL; null when none was uploaded. */
+  avatar?: string | null;
+  /** False until the email code is entered (Google and GitHub accounts start verified). */
+  email_verified?: boolean;
   created_at: string;
+}
+
+export interface InviteLink {
+  id: string;
+  role: Role;
+  uses: number;
+  expires_at: string;
+  created_at?: string;
+  created_by_name?: string;
+}
+
+export interface InviteLinkPreview {
+  project: { name: string };
+  invited_by: string;
+  role: Role;
+  expires_at: string;
 }
 
 export interface AuthSession {
@@ -167,7 +189,7 @@ export interface BomItem {
   status: BomStatus;
   created_at: string;
   updated_at: string;
-  component: Pick<Component, 'id' | 'mpn' | 'manufacturer' | 'name' | 'category' | 'package_type' | 'datasheet_url' | 'lifecycle_status' | 'stock' | 'source' | 'supply_risk'>;
+  component: Pick<Component, 'id' | 'mpn' | 'manufacturer' | 'name' | 'category' | 'package_type' | 'datasheet_url' | 'lifecycle_status' | 'stock' | 'source' | 'supply_risk'> & { description?: string };
   specs: Record<string, BomSpecValue>;
   compatibility: { status: 'ok' | 'warning' | 'error'; issues: ItemIssue[] };
 }
@@ -327,6 +349,8 @@ export interface Member {
   user_id: string;
   name: string;
   email: string;
+  username?: string | null;
+  avatar?: string | null;
   role: Role;
   created_at?: string;
 }

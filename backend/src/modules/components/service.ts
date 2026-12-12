@@ -78,10 +78,12 @@ export async function searchLibrary(ctx: AppContext, userId: string | undefined,
   const warnings: string[] = [];
   const q = params.q?.trim();
 
-  // Pull fresh distributor data first so local results include it.
+  // Pull fresh distributor data first so local results include it. The distributor matches words anywhere in its own
+  // descriptions ("gas sensor" finds "SENSOR GAS METAL OXIDE"), so its hits are kept even when the local text match misses.
+  let hits: string[] = [];
   if (q && params.source !== 'custom') {
     try {
-      await ctx.distributor.search(q, 10);
+      hits = (await ctx.distributor.search(q, 25)).map((r) => r.id);
     } catch (e) {
       if (e instanceof HttpError && (e.status === 502 || e.status === 429)) warnings.push(e.message);
       else throw e;
@@ -94,7 +96,11 @@ export async function searchLibrary(ctx: AppContext, userId: string | undefined,
   if (q) {
     const like = `%${q.toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
     args.push(like);
-    where.push(`(lower(mpn) like $${args.length} or lower(name) like $${args.length})`);
+    const text = `(lower(mpn) like $${args.length} or lower(name) like $${args.length})`;
+    if (hits.length) {
+      args.push(hits);
+      where.push(`(${text} or id = any($${args.length}::text[]))`);
+    } else where.push(text);
   }
   if (params.category) add('lower(category) = ?', params.category.toLowerCase());
   if (params.manufacturer) add('lower(manufacturer) = ?', params.manufacturer.toLowerCase());

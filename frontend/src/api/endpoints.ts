@@ -3,7 +3,7 @@ import type {
   AddItemInput, AttributeDef, AuditEntry, AuthSession, Backup, BomItem, BomTotals, BulkPatch, CompatibilityReport,
   Component, CustomPartInput, EvaluationSummary, ExportInfo, ExportOptions, ItemPatch, Member, Notification, ParsedQuantity,
   Project, Role, Rule, RuleBuilderMeta, RuleInput, SearchParams, SearchResult, SubAssembly, Template, User, VersionDiff,
-  VersionSummary, CollaboratorHit, InvitationStatus, PendingInvitation, SubAssemblyLayout, SubAssemblyLayoutInput,
+  VersionSummary, CollaboratorHit, InvitationStatus, InviteLink, InviteLinkPreview, PendingInvitation, SubAssemblyLayout, SubAssemblyLayoutInput,
 } from './types';
 
 const p = (id: string) => `/projects/${encodeURIComponent(id)}`;
@@ -44,8 +44,11 @@ export function createEndpoints(http: HttpClient) {
       }
     },
     profile: () => http.get<{ user: User }>('/profile').then((r) => r.user),
-    updateProfile: (input: { name?: string; current_password?: string; new_password?: string }) =>
+    updateProfile: (input: { name?: string; email?: string; username?: string | null; avatar?: string | null; current_password?: string; new_password?: string }) =>
       http.put<{ user: User }>('/profile', input).then((r) => r.user),
+    /** Emails a 6-digit code. Locally, without mail set up, the code also comes back as `dev_code`. */
+    sendEmailCode: () => http.post<{ sent_to: string; dev_code?: string }>('/profile/verify-email/send'),
+    verifyEmail: (code: string) => http.post<{ user: User }>('/profile/verify-email', { code }).then((r) => r.user),
   };
 
   // ---- Dashboard ----
@@ -88,6 +91,8 @@ export function createEndpoints(http: HttpClient) {
   const library = {
     search: (params: SearchParams = {}) => http.get<SearchResult>('/components/search', { ...params }),
     get: (id: string) => http.get<{ component: Component }>(`/components/${id}`).then((r) => r.component),
+    /** Parts that can be checked: DigiKey's whole catalogue when it can say, else the parts saved here. */
+    catalogSize: () => http.get<{ total: number; source: string }>('/components/catalog-size'),
     createCustom: (input: CustomPartInput) => http.post<{ component: Component }>('/components', input).then((r) => r.component),
     updateCustom: (id: string, input: Partial<CustomPartInput>) => http.put<{ component: Component }>(`/components/${id}`, input).then((r) => r.component),
     setCustomSpec: (id: string, key: string, value: number, unit?: string | null) =>
@@ -166,6 +171,16 @@ export function createEndpoints(http: HttpClient) {
     /** Nobody joins until they accept from their notifications. */
     sendInvitation: (projectId: string, userId: string, role: Role) => http.post<{ invitation: PendingInvitation }>(`${p(projectId)}/invitations`, { user_id: userId, role }).then((r) => r.invitation),
     cancelInvitation: (projectId: string, invitationId: string) => http.delete(`${p(projectId)}/invitations/${invitationId}`),
+    inviteLinks: (projectId: string) => http.get<{ links: InviteLink[] }>(`${p(projectId)}/invite-links`).then((r) => r.links),
+    /** The full link is only returned here, once. */
+    createInviteLink: (projectId: string, role: Role) => http.post<{ link: InviteLink; url: string; token: string }>(`${p(projectId)}/invite-links`, { role }),
+    revokeInviteLink: (projectId: string, linkId: string) => http.delete(`${p(projectId)}/invite-links/${linkId}`),
+  };
+
+  // ---- Joining with an invite link ----
+  const inviteLinks = {
+    preview: (token: string) => http.get<InviteLinkPreview>(`/invite-links/${token}`),
+    join: (token: string) => http.post<{ project_id: string; joined: boolean }>(`/invite-links/${token}/join`),
   };
 
   // ---- Answering an invitation, from the notification ----
@@ -196,7 +211,7 @@ export function createEndpoints(http: HttpClient) {
     markAllRead: () => http.post('/notifications/read-all'),
   };
 
-  return { auth, projects, bom, library, rules, versions, subAssemblies, exports, team, invitations, audit, backups, notifications };
+  return { auth, projects, bom, library, rules, versions, subAssemblies, exports, team, invitations, inviteLinks, audit, backups, notifications };
 }
 
 export type ForgeSpecEndpoints = ReturnType<typeof createEndpoints>;

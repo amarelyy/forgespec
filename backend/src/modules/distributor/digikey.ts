@@ -3,6 +3,7 @@ import { DistributorPart, DistributorProvider } from './provider';
 
 const TOKEN_URL = 'https://api.digikey.com/v1/oauth2/token';
 const SEARCH_URL = 'https://api.digikey.com/products/v4/search/keyword';
+const CATEGORIES_URL = 'https://api.digikey.com/products/v4/search/categories';
 
 /** The parts of DigiKey's Product Information V4 `KeywordResponse` that we read. */
 interface DkCategory {
@@ -58,18 +59,29 @@ export class DigiKeyProvider implements DistributorProvider {
     return this.token.value;
   }
 
+  private headers(token: string) {
+    return {
+      'content-type': 'application/json',
+      authorization: `Bearer ${token}`,
+      'X-DIGIKEY-Client-Id': this.clientId,
+      'X-DIGIKEY-Locale-Site': 'US',
+      'X-DIGIKEY-Locale-Language': 'en',
+      'X-DIGIKEY-Locale-Currency': 'USD',
+    };
+  }
+
+  /** Every top-level category reports how many products it holds; their sum is DigiKey's whole catalogue. */
+  async catalogSize(): Promise<number> {
+    const data = await this.fetchJson(CATEGORIES_URL, { method: 'GET', headers: this.headers(await this.getToken()) });
+    const categories = (data.Categories ?? []) as { ProductCount?: number }[];
+    return categories.reduce((sum, c) => sum + (Number(c.ProductCount) || 0), 0);
+  }
+
   async search(query: string, limit: number): Promise<DistributorPart[]> {
     const token = await this.getToken();
     const data = await this.fetchJson(SEARCH_URL, {
       method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: `Bearer ${token}`,
-        'X-DIGIKEY-Client-Id': this.clientId,
-        'X-DIGIKEY-Locale-Site': 'US',
-        'X-DIGIKEY-Locale-Language': 'en',
-        'X-DIGIKEY-Locale-Currency': 'USD',
-      },
+      headers: this.headers(token),
       body: JSON.stringify({ Keywords: query.slice(0, 250), Limit: Math.min(Math.max(limit, 1), 50), Offset: 0 }),
     });
     // Exact part-number hits come back separately and may be repeated in the general list.

@@ -2,20 +2,22 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ForgeSpecApi, User } from '../index';
 import { api as defaultApi } from './api';
 import { AuthDialog, AuthMode } from './AuthDialog';
+import { About } from './About';
+import { AppDemo } from './AppDemo';
+import { ComponentStrip } from './ComponentStrip';
 import { Footer } from './Footer';
 import { readGoogleReturn } from './googleAuth';
 import { Header } from './Header';
 import { Hero } from './Hero';
 import { LibrarySection } from './LibrarySection';
 import { Sprite } from './Sprite';
-import { Walkthrough } from './Walkthrough';
 import { useSearch } from './useSearch';
 
 /** `api` is injectable so tests can run the page without a server. */
-export function App({ api = defaultApi, onEnterWorkspace }: { api?: ForgeSpecApi; onEnterWorkspace?: (to?: string) => void }) {
+export function App({ api = defaultApi, onEnterWorkspace, page = 'home' }: { api?: ForgeSpecApi; onEnterWorkspace?: (to?: string) => void; page?: 'home' | 'about' }) {
   const [user, setUser] = useState<User | null>(null);
-  const [dialog, setDialog] = useState<{ mode: AuthMode; reason?: string } | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const [dialog, setDialog] = useState<{ mode: AuthMode; reason?: string; email?: string; next?: string } | null>(null);
+  const inputRef = useRef<HTMLDivElement>(null);
   const search = useSearch(api);
 
   // Restore the session if tokens are stored. Guests never see an error here.
@@ -25,9 +27,13 @@ export function App({ api = defaultApi, onEnterWorkspace }: { api?: ForgeSpecApi
   }, [api]);
 
   const openLogin = useCallback((reason?: string) => setDialog({ mode: 'login', reason }), []);
-  // Every "as guest" button goes to the Component Library section and puts the cursor in its search box.
+  // A part picked in the strip is looked up in the Component Library section.
+  const [lookup, setLookup] = useState<{ q: string; n: number } | undefined>(undefined);
+  // Every "as guest" button goes to the Component Library section and puts the keyboard focus on its parts list.
   const goLibrary = useCallback(() => {
-    document.getElementById('library')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const section = document.getElementById('library');
+    if (!section) return void (window.location.href = '/#library'); // on the About page: back to the home page's library
+    section.scrollIntoView({ behavior: 'smooth', block: 'start' });
     inputRef.current?.focus({ preventScroll: true });
   }, []);
 
@@ -45,6 +51,9 @@ export function App({ api = defaultApi, onEnterWorkspace }: { api?: ForgeSpecApi
     );
   }, [api, openLogin]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A workspace address: straight there when signed in, else after logging in.
+  const go = (next: string, reason: string) => (user ? onEnterWorkspace?.(next) : setDialog({ mode: 'login', reason, next }));
+
   const logout = async () => {
     await api.auth.logout().catch(() => undefined);
     setUser(null);
@@ -54,37 +63,59 @@ export function App({ api = defaultApi, onEnterWorkspace }: { api?: ForgeSpecApi
     <AuthDialog
       mode={dialog?.mode ?? null}
       reason={dialog?.reason}
+      initialEmail={dialog?.email}
       api={api}
-      onModeChange={(mode) => setDialog({ mode })}
+      onModeChange={(mode) => setDialog((d) => ({ mode, next: d?.next }))}
       onClose={() => setDialog(null)}
       onSuccess={(u) => {
         setUser(u);
+        const next = dialog?.next;
         setDialog(null);
-        onEnterWorkspace?.(); // signing in takes you to the Dashboard
+        onEnterWorkspace?.(next); // signing in takes you to the Dashboard, or to the part you picked
       }}
     />
   );
 
+  // `site` scopes the landing page's type and buttons, so the workspace keeps its own look.
   return (
-    <>
+    <div className="site">
       <Sprite />
       <Header
         api={api}
         user={user}
         onSignIn={() => openLogin()}
-        onGuest={goLibrary}
+        onSignUp={() => setDialog({ mode: 'register' })}
         onLogout={logout}
         onNeedLogin={openLogin}
         onLibrary={goLibrary}
         onEnterWorkspace={onEnterWorkspace}
       />
       <main id="top">
-        <Hero onGuest={goLibrary} />
-        <Walkthrough />
-        <LibrarySection inputRef={inputRef} search={search} signedIn={!!user} onNeedLogin={openLogin} onGuest={goLibrary} onSignUp={() => setDialog({ mode: 'register' })} />
+        {page === 'about' ? (
+          <About />
+        ) : (
+        <>
+        <Hero onSignUp={(email) => setDialog({ mode: 'register', email })} onSignIn={() => openLogin()} onGuest={goLibrary} />
+        <ComponentStrip
+          onPick={(mpn) => {
+            setLookup((l) => ({ q: mpn, n: (l?.n ?? 0) + 1 }));
+            document.getElementById('library')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+        />
+        <AppDemo />
+        <LibrarySection
+          inputRef={inputRef}
+          search={search}
+          signedIn={!!user}
+          request={lookup}
+          onOpenWorkspace={(mpn) => go(mpn ? `/library?q=${encodeURIComponent(mpn)}` : '/dashboard', 'Sign in to open your workspace.')}
+          onBlank={() => go('/library/new', 'Sign in to make a part.')}
+        />
+        </>
+        )}
       </main>
       <Footer signedIn={!!user} onNeedLogin={openLogin} onLibrary={goLibrary} onGuest={goLibrary} onEnterWorkspace={onEnterWorkspace} />
       {authDialog}
-    </>
+    </div>
   );
 }

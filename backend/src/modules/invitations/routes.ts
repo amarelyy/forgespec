@@ -7,6 +7,7 @@ import { newId } from '../../lib/ids';
 import { parse } from '../../lib/validate';
 import { projectAccess, requireAuth, userId } from '../../middleware/auth';
 import { audit } from '../audit/service';
+import { requireVerified } from '../auth/service';
 import { notify } from '../notifications/service';
 
 const role = z.enum(['viewer', 'editor', 'admin']);
@@ -62,6 +63,7 @@ export function invitationRoutes(ctx: AppContext) {
   r.post('/projects/:id/invitations', admin, async (req, res) => {
     const { user_id, role: newRole } = parse(z.object({ user_id: z.string().min(1), role }), req.body);
     const projectId = req.params.id as string;
+    await requireVerified(ctx, userId(req));
     const invitee = await one<{ id: string; name: string; email: string }>(db, 'select id, name, email from users where id = $1', [user_id]);
     if (!invitee) throw notFound('User', 'USER_NOT_FOUND');
     if (await one(db, 'select 1 from project_members where project_id = $1 and user_id = $2', [projectId, invitee.id])) throw conflict('ALREADY_MEMBER', 'That user is already on this project');

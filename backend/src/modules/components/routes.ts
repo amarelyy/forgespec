@@ -23,6 +23,15 @@ export function componentRoutes(ctx: AppContext) {
   const { db } = ctx;
 
   // ---- public (guest browse-only, US-01) ----
+  // For the landing page: how many parts can be checked. The distributor's catalogue when it can say (DigiKey),
+  // otherwise the parts saved in ForgeSpec.
+  r.get('/components/catalog-size', async (_req, res) => {
+    const distributor = await ctx.distributor.catalogSize();
+    if (distributor) return void res.json({ total: distributor, source: ctx.distributor.providerName });
+    const row = await ctx.db.query(`select count(*) as n from components where source = 'api'`);
+    res.json({ total: Number(row.rows[0]?.n ?? 0), source: 'library' });
+  });
+
   r.get('/components/search', async (req, res) => {
     const params = parse(searchQuery, req.query);
     res.json(await searchLibrary(ctx, req.user?.id, params));

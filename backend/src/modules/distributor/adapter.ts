@@ -46,6 +46,23 @@ export class DistributorAdapter {
     }
   }
 
+  private size?: { at: number; n: number };
+
+  /** The distributor's whole catalogue size, asked at most once a day; null when the distributor cannot say. */
+  async catalogSize(): Promise<number | null> {
+    if (!this.provider.catalogSize) return null;
+    if (this.size && Date.now() - this.size.at < 24 * 3_600_000) return this.size.n;
+    try {
+      const n = await this.provider.catalogSize();
+      if (!(n > 0)) return null;
+      this.size = { at: Date.now(), n };
+      return n;
+    } catch (e) {
+      console.error(`[distributor:${this.provider.name}]`, (e as Error).message);
+      return null;
+    }
+  }
+
   /** Search the distributor and upsert every hit into the shared component table. */
   async search(query: string, limit = 10): Promise<ComponentRow[]> {
     const parts = await this.fetchParts(query, limit);

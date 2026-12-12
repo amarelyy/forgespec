@@ -97,7 +97,6 @@ export function SubAssemblies() {
       <header className="rl-hero">
         <div>
           <h1>Sub-assemblies</h1>
-          <p className="ws-muted">A sub-assembly is a tested group of parts, saved with its rails and wires. Save one from this project, then drop it into any project.</p>
         </div>
       </header>
 
@@ -248,10 +247,10 @@ function Saved({ saved, open, onOpen, projectName, projectNames, canEdit, busy, 
               </section>
             ))}
           </div>
-          {canEdit && <p className="ws-muted sa-foot">Adding places the parts below what is on the board now, wired as they were saved.</p>}
+
         </article>
       ) : (
-        <p className="ws-muted">Pick a sub-assembly on the left.</p>
+        <p className="ws-muted">Pick a sub-assembly.</p>
       )}
     </div>
   );
@@ -377,7 +376,7 @@ function SaveNew({ items, projectId: id, canEdit, onSaved, onError }: { items: B
           {busy ? 'Saving...' : picked.length ? `Save ${plural(picked.length, 'part')}` : 'Save'}
         </button>
         {!canEdit && <p className="ws-muted">You can only view this project.</p>}
-        {canEdit && <p className="ws-muted">Rails and wires between the picked parts are saved too.</p>}
+
       </aside>
     </form>
   );

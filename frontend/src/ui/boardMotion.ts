@@ -1,24 +1,34 @@
 /**
  * Hero 3D circuit board, built from simple shapes (no model files).
- * Animation 1 (on load): parts drop onto the board, then power traces draw themselves from the 5 V regulator.
+ * Intro (on load): parts drop onto the board, then power traces draw themselves from the 5 V regulator.
  *   The path through the 3.3 V regulator to the MCU lights blue; the path that runs 5 V straight into the
  *   3.3 V BME280 turns red and the sensor pulses. This is the headline's story.
- * Animation 2 (on scroll): while the hero scrolls away, the board tilts back, sinks and fades.
- * Animation 3 (idle): after the intro the board slowly turns a full 360 degrees on its own, and sways gently.
- *   It slows while a part is hovered, pauses while dragged, and is off for reduced motion.
- * Drag to turn the board any way, including upside down to see the solder joints underneath.
- * Hovering (or tapping) any part or wire shows what it is; the MCU, the 5 V regulator and the sensor also navigate (onPick).
- * Returns a cleanup function (StrictMode safe), like the other motion modules.
+ * Then the board holds still and the tour (boardTour.ts) shows one part at a time: the part lifts, square brackets
+ *   snap around its footprint, only its wires stay lit, and rings beam out around it: green when its supply checks out,
+ *   red when it is on the wrong rail. The page decides which part (show); the board only animates the parts.
+ * On scroll: while the hero scrolls away, the board tilts back, sinks and fades.
+ * Drag to turn it yourself, including upside down to see the solder joints underneath.
+ * Hovering (or tapping) any part or wire shows what it is; clicking a part on the tour jumps the tour to it (onPart).
+ * Returns a controller whose destroy() cleans up (StrictMode safe), like the other motion modules.
  */
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-
-export type BoardPick = 'mcu' | 'reg' | 'sensor';
+import { TOUR } from './boardTour';
+import type { PowerWire } from './boardTour';
 
 interface Options {
   reduce: boolean;
-  onPick: (id: BoardPick) => void;
+  /** A part on the tour was clicked (or tapped twice). */
+  onPart: (id: string) => void;
   onReady: () => void;
+}
+
+export interface BoardController {
+  /** Focus a tour stop by index, or -1 for the whole board with every wire lit. */
+  show: (step: number) => void;
+  /** Stop turning (pointer over the board, tour paused, off screen). */
+  hold: (on: boolean) => void;
+  destroy: () => void;
 }
 
 // Board size in world units: x is width, z is depth (towards the viewer), y is up.
@@ -32,15 +42,15 @@ const ease = {
 };
 const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
 
-/** Id of anything with a pop-up: a part or a wire. Only the BoardPick ones also navigate. */
+/** Id of anything with a pop-up: a part or a wire. Parts on the tour can also be clicked. */
 type PartId = string;
-const NAV = new Set<PartId>(['mcu', 'reg', 'sensor']);
+const ON_TOUR = new Set<PartId>(TOUR.map((s) => s.id));
 
-interface Info { name: string; sub: string; action?: string; error?: boolean }
+interface Info { name: string; sub: string; error?: boolean }
 const TARGETS: Record<PartId, Info> = {
-  mcu: { name: 'STM32F407 microcontroller', sub: 'The brain of the board', action: 'Open the Component Library' },
-  reg: { name: 'LM7805 regulator', sub: 'Makes the 5 V rail', action: 'See how it works' },
-  sensor: { name: 'BME280 sensor', sub: 'Needs 3.3 V, gets 5 V', action: 'See how ForgeSpec catches it', error: true },
+  mcu: { name: 'STM32F407 microcontroller', sub: 'The brain of the board' },
+  reg: { name: 'LM7805 regulator', sub: 'Makes the 5 V rail' },
+  sensor: { name: 'BME280 sensor', sub: 'Needs 3.3 V, gets 5 V', error: true },
   ldo: { name: 'AMS1117 3.3 V regulator', sub: 'Turns 5 V into 3.3 V for the MCU. This is the right way to power a 3.3 V part.' },
   cap1: { name: 'C1, 470 \u00b5F capacitor', sub: 'Smooths the battery input before the regulator' },
   cap2: { name: 'C2, 470 \u00b5F capacitor', sub: 'Smooths dips on the 5 V rail' },
@@ -91,8 +101,8 @@ const WIRES: { id: PartId; side: 'top' | 'bottom'; width: number; lines: Pt[][] 
   { id: 'w-gnd2', side: 'bottom', width: 0.05, lines: [[[-3.45, -0.35], [-3.45, 0.9], [-2.0, 0.9], [-1.6, 1.3]]] },
 ];
 
-/** Power traces, built in 3D so they can light up during the intro. */
-const POWER: Record<'w-in' | 'w-rail' | 'w-core' | 'w-wrong', Pt[]> = {
+/** Power traces, built in 3D so they can light up during the intro and the tour. */
+const POWER: Record<PowerWire, Pt[]> = {
   'w-in': [[-3.4, 1.6], [-3.4, 0.25], [-2.9, -0.25], [-2.9, -1.1]],
   'w-rail': [[-2.6, -1.1], [-2.6, 0.2], [-1.9, 0.2], [-1.9, 1.2], [-1.8, 1.2]],
   'w-core': [[-1.0, 1.2], [-0.35, 1.2], [-0.35, 1.08]],
@@ -113,20 +123,20 @@ function distToLine(x: number, z: number, pts: Pt[]): number {
   return best;
 }
 
-export function initHeroBoard(container: HTMLElement, { reduce, onPick, onReady }: Options): () => void {
+export function initHeroBoard(container: HTMLElement, { reduce, onPart, onReady }: Options): BoardController | null {
   // ---------- renderer, scene, camera ----------
   let renderer: THREE.WebGLRenderer;
   try {
     renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
   } catch {
-    return () => undefined; // no WebGL: the CSS fallback stays
+    return null; // no WebGL: the page keeps working without the board
   }
   const small = matchMedia('(max-width: 920px)').matches;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, small ? 1.5 : 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoftShadowMap is gone from three.js; this is what it fell back to
   renderer.domElement.className = 'hb-canvas';
   container.appendChild(renderer.domElement);
 
@@ -171,15 +181,15 @@ export function initHeroBoard(container: HTMLElement, { reduce, onPick, onReady 
     smdTan: std({ color: 0xb48a5c, roughness: 0.55 }),
     smdDark: std({ color: 0x23262d, roughness: 0.5 }),
     traceDim: std({ color: 0x23417a, roughness: 0.5, metalness: 0.4 }),
-    traceLit: std({ color: 0x2563eb, emissive: 0x3b82f6, emissiveIntensity: 0.55, roughness: 0.4 }),
-    traceErr: std({ color: 0x2563eb, emissive: 0x3b82f6, emissiveIntensity: 0.55, roughness: 0.4 }),
+    traceLit: std({ color: 0x2563eb, emissive: 0x2563eb, emissiveIntensity: 0.55, roughness: 0.4 }),
+    traceErr: std({ color: 0x2563eb, emissive: 0x2563eb, emissiveIntensity: 0.55, roughness: 0.4 }),
     sensorLid: std({ color: 0xd0d4db, roughness: 0.22, metalness: 1, emissive: 0xef4444, emissiveIntensity: 0 }),
   };
   // Kept below full brightness so tone mapping does not wash them out to pastel.
   const RED = new THREE.Color(0xdc2626);
   const RED_E = new THREE.Color(0xef4444);
   const BLUE = new THREE.Color(0x2563eb);
-  const BLUE_E = new THREE.Color(0x3b82f6);
+  const BLUE_E = new THREE.Color(0x2563eb);
 
   const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material) => {
     const m = new THREE.Mesh(keep(geo), mat);
@@ -303,6 +313,8 @@ export function initHeroBoard(container: HTMLElement, { reduce, onPick, onReady 
   text('+5V', -2.3, 0.85, 0.15, 'rgba(147,197,253,.9)');
   text('J1  PWR', -3.35, 2.42, 0.14);
   text('J2', 0.2, -2.55, 0.14);
+  text('J3', 3.6, -1.3, 0.14);
+  text('Y1', 0.62, 1.95, 0.14);
   text('\u00a9FORGESPEC', -3.5, 2.62, 0.14, 'rgba(226,232,240,.6)', 'left');
   const silkTex = keep(new THREE.CanvasTexture(silk));
   silkTex.colorSpace = THREE.SRGBColorSpace;
@@ -460,11 +472,6 @@ export function initHeroBoard(container: HTMLElement, { reduce, onPick, onReady 
   const glow = new THREE.PointLight(0xef4444, 0, 3.2, 1.6);
   glow.position.set(0, TOP + 0.9, 0);
   sensor.add(glow);
-  const ringMat = keep(new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
-  const ring = new THREE.Mesh(keep(new THREE.RingGeometry(0.5, 0.58, 48)), ringMat);
-  ring.rotation.x = -Math.PI / 2;
-  ring.position.y = TOP + 0.01;
-  sensor.add(ring);
 
   // Electrolytic capacitors beside the regulator.
   for (const [x, z, d, id] of [[-3.45, -0.35, 0.3, 'cap1'], [-1.75, -1.35, 0.36, 'cap2']] as const) {
@@ -599,11 +606,77 @@ export function initHeroBoard(container: HTMLElement, { reduce, onPick, onReady 
     boardGroup.add(grp);
   };
 
+  // ---------- tour: signal wires that light up blue, and corner brackets around the focused part ----------
+  const sigMat = keep(new THREE.MeshBasicMaterial({ color: 0x2563eb, transparent: true, opacity: 0, depthWrite: false }));
+  const sigGlow = new Map<PartId, { grp: THREE.Group; mat: THREE.MeshBasicMaterial; level: number }>();
+  for (const w of WIRES) {
+    const grp = new THREE.Group();
+    const mat = keep(sigMat.clone()); // one material per wire, so each fades on its own
+    const y = w.side === 'top' ? T + 0.05 : -0.03;
+    for (const pts of w.lines) {
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [x1, z1] = pts[i]!;
+        const [x2, z2] = pts[i + 1]!;
+        const len = Math.hypot(x2 - x1, z2 - z1);
+        const seg = new THREE.Mesh(keep(new THREE.BoxGeometry(len + w.width, 0.006, w.width * 1.6)), mat);
+        seg.position.set((x1 + x2) / 2, y, (z1 + z2) / 2);
+        seg.rotation.y = Math.atan2(-(z2 - z1), x2 - x1);
+        grp.add(seg);
+      }
+    }
+    grp.visible = false;
+    boardGroup.add(grp);
+    sigGlow.set(w.id, { grp, mat, level: 0 });
+  }
+
+  // Four L-shaped corners lying on the board. They slide in from further out, in four hard steps, like pixels.
+  // Drawn on top of everything, so a tall part or its pins never hide them.
+  const bracketMat = keep(new THREE.MeshBasicMaterial({ color: 0x2563eb, depthWrite: false, depthTest: false, transparent: true, opacity: 0 }));
+  const brackets = new THREE.Group();
+  const corners: { grp: THREE.Group; sx: number; sz: number }[] = [];
+  const ARM = 0.36;
+  const BAR = 0.1;
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+    const grp = new THREE.Group();
+    const a = new THREE.Mesh(keep(new THREE.BoxGeometry(ARM, 0.012, BAR)), bracketMat);
+    a.position.set(-sx * (ARM / 2 - BAR / 2), 0, 0);
+    const b = new THREE.Mesh(keep(new THREE.BoxGeometry(BAR, 0.012, ARM)), bracketMat);
+    b.position.set(0, 0, -sz * (ARM / 2 - BAR / 2));
+    grp.add(a, b);
+    brackets.add(grp);
+    corners.push({ grp, sx, sz });
+  }
+  brackets.position.y = T + 0.045;
+  brackets.visible = false;
+  brackets.renderOrder = 10;
+  brackets.traverse((o) => (o.renderOrder = 10));
+  boardGroup.add(brackets);
+
+  // Check result: two rings beam out from the part on show, green when its supply checks out, red when it is on the
+  // wrong rail. They snap on a moment after the board has swung the part round.
+  const PASS_C = new THREE.Color(0x22c55e);
+  const FAIL_C = new THREE.Color(0xef4444);
+  const beamMats = [0, 1].map(() => keep(new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })));
+  const beams = new THREE.Group();
+  const beamRings = beamMats.map((mat) => new THREE.Mesh(keep(new THREE.RingGeometry(0.86, 1, 64)), mat));
+  beamRings.forEach((r) => {
+    r.rotation.x = -Math.PI / 2;
+    r.renderOrder = 11;
+    beams.add(r);
+  });
+  beams.position.y = T + 0.05;
+  beams.visible = false;
+  boardGroup.add(beams);
+  const placeBrackets = (box: [number, number, number, number], pad: number) => {
+    const [cx, cz, w, d] = box;
+    for (const c of corners) c.grp.position.set(cx + c.sx * (w / 2 + pad), 0, cz + c.sz * (d / 2 + pad));
+  };
+
   // A transparent floor that only shows the board's shadow.
   // It stays put (not in the rotating group) and writes no depth, so a flipped board never clips into it.
   const floor = new THREE.Mesh(keep(new THREE.PlaneGeometry(30, 30)), keep(new THREE.ShadowMaterial({ opacity: 0.14, depthWrite: false })));
   floor.rotation.x = -Math.PI / 2;
-  floor.position.y = -2.2;
+  floor.position.y = -1.1; // close under the board, so its shadow stays inside the stage
   floor.receiveShadow = true;
   scene.add(floor);
 
@@ -618,13 +691,17 @@ export function initHeroBoard(container: HTMLElement, { reduce, onPick, onReady 
     if (!w || !h) return;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    // Pull back on tall, narrow stages (phones) so the whole board stays in frame.
-    const narrow = w < 600;
-    const dist = 15.8 * Math.max(1, (narrow ? 1.45 : 1.15) / camera.aspect);
-    const elev = THREE.MathUtils.degToRad(40);
-    const shift = narrow ? 0 : -0.2; // nudges the board right, away from the headline
-    camera.position.set(shift, Math.sin(elev) * dist, Math.cos(elev) * dist);
-    camera.lookAt(shift, 0.1, 0);
+    // The board turns all the way round, so frame the circle it sweeps (radius about 4.9), not just its front.
+    // Width decides on narrow stages, height on wide ones.
+    const half = Math.tan(THREE.MathUtils.degToRad(15));
+    // Wide screens: well back, so the board is small and the headline around it leads. Phones: closer, it stands alone.
+    // The board has its own column now, so it fills it (a little air for the turn).
+    const dist = Math.max(5.1 / (half * camera.aspect), 3.95 / half) * 1.05;
+    const elev = THREE.MathUtils.degToRad(34);
+    // Centred in its column at the same viewing angle.
+    const offX = 0;
+    camera.position.set(offX, Math.sin(elev) * dist, Math.cos(elev) * dist);
+    camera.lookAt(offX, 0.2, 0);
     camera.updateProjectionMatrix();
     requestRender();
   };
@@ -677,8 +754,8 @@ export function initHeroBoard(container: HTMLElement, { reduce, onPick, onReady 
       return;
     }
     const t = TARGETS[id];
-    const action = t.action && (coarse ? `Tap again: ${t.action.toLowerCase()}` : t.action);
-    tip.innerHTML = `<strong>${t.name}</strong><span>${t.sub}</span>${action ? `<em>${action} &rarr;</em>` : ''}`;
+    const action = ON_TOUR.has(id) ? (coarse ? 'Tap again to check it' : 'Click to check it') : '';
+    tip.innerHTML = `<strong>${t.name}</strong><span>${t.sub}</span>${action ? `<em>${action}</em>` : ''}`;
     tip.classList.toggle('is-error', !!t.error);
     const rect = container.getBoundingClientRect();
     const x = Math.min(cx - rect.left + 16, rect.width - 250);
@@ -686,12 +763,6 @@ export function initHeroBoard(container: HTMLElement, { reduce, onPick, onReady 
     tip.style.transform = `translate(${Math.max(8, x)}px, ${Math.max(8, y)}px)`;
     tip.classList.add('is-on');
   };
-
-  // Hint under the board; fades once the visitor has turned it.
-  const hint = document.createElement('div');
-  hint.className = 'hb-hint';
-  hint.textContent = coarse ? 'Swipe sideways to flip the board. Tap a part for details.' : 'Drag to turn the board over. Hover a part for details.';
-  container.appendChild(hint);
 
   // Drag to turn. Mouse: left/right spins it, up/down tips it over. Touch: a sideways swipe flips it,
   // so vertical swipes still scroll the page (touch-action: pan-y on the canvas).
@@ -762,14 +833,14 @@ export function initHeroBoard(container: HTMLElement, { reduce, onPick, onReady 
       return;
     }
     const id = pickAt(e.clientX, e.clientY);
-    // A tap on a phone first shows the pop-up; a second tap on the same part follows its link.
-    if (d.touch && id && (tipFor !== id || !NAV.has(id))) {
+    // A tap on a phone first shows the pop-up; a second tap on the same part jumps the tour to it.
+    if (d.touch && id && (tipFor !== id || !ON_TOUR.has(id))) {
       showTip(id, e.clientX, e.clientY);
       clearTimeout(tipTimer);
       tipTimer = window.setTimeout(() => showTip(null), 3000);
       return;
     }
-    if (id && NAV.has(id)) onPick(id as BoardPick);
+    if (id && ON_TOUR.has(id)) onPart(id);
   }, { signal });
   canvas.addEventListener('pointercancel', () => {
     drag = null;
@@ -788,8 +859,11 @@ export function initHeroBoard(container: HTMLElement, { reduce, onPick, onReady 
   // first comes into view below the text.)
   let scroll = 0;
   const readScroll = () => {
+    // Counted from how far the page has scrolled past where the stage starts (or from the top, if the stage starts
+    // under the header), so a stage pulled up under the header is not treated as already scrolled.
     const r = container.getBoundingClientRect();
-    scroll = clamp01((64 - r.top) / (r.height * 0.9));
+    const startsAt = Math.max(0, r.top + window.scrollY - 64);
+    scroll = clamp01((window.scrollY - startsAt) / (r.height * 0.9));
     requestRender();
   };
   window.addEventListener('scroll', readScroll, { passive: true, signal });
@@ -803,60 +877,110 @@ export function initHeroBoard(container: HTMLElement, { reduce, onPick, onReady 
   io.observe(container);
 
   // ---------- animation ----------
-  const INTRO_PARTS = 1.25; // seconds until the last part lands
-  const TRACE_START = 1.45;
+  const TRACE_START = 1.45; // parts have all landed by about 1.25 s
   const TRACE_LEN = 1.3;
   const ERROR_AT = TRACE_START + TRACE_LEN + 0.15;
+  const INTRO_END = ERROR_AT + 0.4; // after this, every wire eases toward what the current step asks for
+  const REST_YAW = -2.2; // the board's fixed angle (LM7805 back right, USB-C front left, header along the front): every toured part is in view
+  const LIFT = 0.42; // how high the focused part rises
+  const paths: Record<PowerWire, Path> = { 'w-in': inPath, 'w-rail': railPath, 'w-core': corePath, 'w-wrong': wrongPath };
+  const POWER_IDS = Object.keys(paths) as PowerWire[];
+  const lit: Record<PowerWire, number> = { 'w-in': 0, 'w-rail': 0, 'w-core': 0, 'w-wrong': 0 };
+  let step = -1;
+  let stepAt = 0;
+  let alarm = 0;
   let start = -1;
   let raf = 0;
   let prevNow = performance.now();
   const euler = new THREE.Euler();
   const base = new THREE.Quaternion();
   let ready = false;
-
-  // Showcase spin: once the intro has landed the board slowly turns a full circle by itself, over and over.
-  // It eases in, is a little slower while it faces the viewer (so the headline-side view stays readable),
-  // and sways gently as it goes. Hovering a part slows it so the pop-up is easy to reach; dragging pauses it.
-  const AUTO_START = 3.2; // seconds: after the intro and the red sensor warning have played
-  const AUTO_PERIOD = 21; // seconds for one full turn at an even pace
-  const auto = { angle: 0, clock: 0, gain: 0 };
-  const autoQ = new THREE.Quaternion();
+  /** Moves `from` toward `to` by at most `rate` per second. */
+  const approach = (from: number, to: number, rate: number, dt: number) => (from < to ? Math.min(to, from + rate * dt) : Math.max(to, from - rate * dt));
+  const liftFor = (p: Part, focus: string | null) => (p.pick && p.pick === focus ? LIFT : 0) + (p.pick && p.pick === hovered ? 0.18 : 0);
 
   const frame = (now: number) => {
     raf = 0;
     if (start < 0) start = now;
     const t = reduce ? 99 : (now - start) / 1000;
+    const dt = Math.min(0.05, (now - prevNow) / 1000);
+    prevNow = now;
+    const stop = step >= 0 ? TOUR[step] : undefined;
+    const focus = stop?.id ?? null;
+    const intro = !stop && t < INTRO_END;
 
     // Board rises in.
     const rise = ease.outCubic(clamp01(t / 0.7));
-    boardGroup.position.y = (1 - rise) * -0.8 + (reduce ? 0 : Math.sin(t * 0.9) * 0.05 * clamp01(t - 3));
+    boardGroup.position.y = (1 - rise) * -0.8;
     boardGroup.scale.setScalar(0.94 + 0.06 * rise);
 
-    // Parts drop in, then the picked one lifts on hover.
+    // Parts drop in. The focused part lifts high off the board; a hovered one lifts a little.
     for (const p of parts) {
       const k = clamp01((t - 0.35 - p.delay) / 0.55);
-      p.lift += ((p.pick && p.pick === hovered ? 0.18 : 0) - p.lift) * 0.2;
+      p.lift += (liftFor(p, focus) - p.lift) * (reduce ? 1 : 1 - Math.exp(-9 * dt));
       p.group.position.y = (1 - ease.outBack(k)) * 2.6 + p.lift;
       p.group.visible = k > 0;
     }
 
-    // Traces draw from the 5 V regulator outwards.
-    const tr = (delay: number, len = TRACE_LEN) => ease.outCubic(clamp01((t - TRACE_START - delay) / len));
-    setPath(inPath, tr(-0.45, 0.6));
-    setPath(railPath, tr(0, 0.7));
-    setPath(corePath, tr(0.65, 0.4));
-    setPath(wrongPath, tr(0.15));
+    // Power wires. In the intro they draw out from the 5 V regulator. After it, each eases toward what the step asks
+    // for: the whole board lights every wire, a tour stop lights only the wires of its own part.
+    if (intro) {
+      const tr = (delay: number, len = TRACE_LEN) => ease.outCubic(clamp01((t - TRACE_START - delay) / len));
+      lit['w-in'] = tr(-0.45, 0.6);
+      lit['w-rail'] = tr(0, 0.7);
+      lit['w-core'] = tr(0.65, 0.4);
+      lit['w-wrong'] = tr(0.15);
+    } else {
+      for (const id of POWER_IDS) {
+        const want = !stop || stop.power.includes(id) ? 1 : 0;
+        lit[id] = reduce ? want : approach(lit[id], want, want > lit[id] ? 1.7 : 3.2, dt);
+      }
+    }
+    for (const id of POWER_IDS) setPath(paths[id], lit[id]);
 
-    // The wrong path and the sensor turn red, then the sensor keeps pulsing.
-    const err = clamp01((t - ERROR_AT) / 0.35);
+    // The wire into the sensor turns red in the intro and stays red; the sensor pulses whenever it is in view of the story.
+    const err = intro ? clamp01((t - ERROR_AT) / 0.35) : 1;
     M.traceErr.color.copy(BLUE).lerp(RED, err);
     M.traceErr.emissive.copy(BLUE_E).lerp(RED_E, err);
+    const alarmWant = intro ? err : !stop || stop.id === 'sensor' ? 1 : 0;
+    alarm = reduce || intro ? alarmWant : approach(alarm, alarmWant, 2.5, dt);
     const pulse = reduce ? 1 : 0.65 + 0.35 * Math.sin((t - ERROR_AT) * 4);
-    M.sensorLid.emissiveIntensity = err * 0.55 * pulse;
-    glow.intensity = err * 5 * pulse;
-    const wave = reduce ? 0.4 : ((t - ERROR_AT) % 1.6) / 1.6;
-    ring.scale.setScalar(1 + wave * 1.6);
-    ringMat.opacity = err * (1 - wave) * 0.8;
+    M.sensorLid.emissiveIntensity = alarm * 0.55 * pulse;
+    glow.intensity = alarm * 5 * pulse;
+
+    // Signal wires of the focused part light blue.
+    for (const [id, g] of sigGlow) {
+      const want = stop?.signals.includes(id) ? 1 : 0;
+      g.level = reduce ? want : approach(g.level, want, want > g.level ? 2.5 : 4, dt);
+      g.grp.visible = g.level > 0.01;
+      g.mat.opacity = g.level * 0.9;
+    }
+
+    // Brackets snap in around the focused part's footprint: blue when it passes, red when it fails.
+    brackets.visible = !!stop;
+    if (stop) {
+      const k = reduce ? 1 : Math.ceil(clamp01((now - stepAt) / 220) * 4) / 4;
+      placeBrackets(stop.box, 0.5 - 0.38 * k);
+      bracketMat.color.setHex(stop.check && !stop.check.pass ? 0xef4444 : 0x2563eb);
+      bracketMat.opacity = k > 0 ? 1 : 0;
+    }
+
+    // Check rings: each one grows out from the part and fades, the second half a beat behind the first.
+    const check = stop?.check;
+    const since = (now - stepAt) / 1000;
+    beams.visible = !!check && (reduce || since > 0.35);
+    if (check && beams.visible) {
+      const [cx, cz, bw, bd] = stop!.box;
+      const r0 = Math.max(bw, bd) / 2 + 0.1;
+      beams.position.x = cx;
+      beams.position.z = cz;
+      beamRings.forEach((ring, i) => {
+        const wave = reduce ? 0.3 + i * 0.35 : (((since - 0.35) / (check.pass ? 1.4 : 0.9) + i * 0.5) % 1 + 1) % 1;
+        ring.scale.setScalar(r0 * (1 + wave * 0.9));
+        beamMats[i]!.color.copy(check.pass ? PASS_C : FAIL_C);
+        beamMats[i]!.opacity = (1 - wave) * (check.pass ? 0.75 : 1);
+      });
+    }
 
     // Pointer parallax, eased.
     pointer.x += (pointer.tx - pointer.x) * 0.06;
@@ -866,8 +990,6 @@ export function initHeroBoard(container: HTMLElement, { reduce, onPick, onReady 
     const s = reduce ? 0 : ease.outCubic(scroll);
     // After a drag the board coasts, then eases back to its resting angle once left alone for a moment.
     // Time-based (not per frame), so it feels the same on a slow phone and a 120 Hz laptop.
-    const dt = Math.min(0.05, (now - prevNow) / 1000);
-    prevNow = now;
     if (!drag && !reduce) {
       if (Math.abs(vel.x) + Math.abs(vel.y) > 0.05) {
         turn(vel.x * dt * 60, vel.y * dt * 60, vel.touch);
@@ -876,18 +998,8 @@ export function initHeroBoard(container: HTMLElement, { reduce, onPick, onReady 
         vel.y *= decay;
       } else if (now - lastTurn > 2600) spin.slerp(REST, 1 - Math.exp(-3.5 * dt));
     } else if (!drag && now - lastTurn > 2600) spin.copy(REST);
-    // Showcase spin. Gain glides between 0 (paused) and 1 (full speed) so starts and stops are never abrupt.
-    const idle = !drag && now - lastTurn > 2600 && Math.abs(vel.x) + Math.abs(vel.y) < 0.05;
-    const gainTarget = reduce || t < AUTO_START || !idle ? 0 : hovered ? 0.18 : 1;
-    auto.gain += (gainTarget - auto.gain) * (1 - Math.exp(-1.6 * dt));
-    const omega = ((Math.PI * 2) / AUTO_PERIOD) * (1 - 0.45 * Math.cos(auto.angle)); // slowest when facing the viewer
-    auto.angle = (auto.angle + omega * auto.gain * dt) % (Math.PI * 2);
-    auto.clock += dt * auto.gain;
-    const sway = Math.sin(auto.clock * 0.42) * 0.09 * auto.gain; // slow nod, scaled out when paused
-    autoQ.setFromAxisAngle(AXIS.y, auto.angle);
-
-    euler.set(-0.06 + s * 0.55 + pointer.y * 0.06 + sway, -0.42 + pointer.x * 0.12 + s * 0.25, 0);
-    root.quaternion.copy(spin).multiply(autoQ).multiply(base.setFromEuler(euler));
+    euler.set(-0.06 + s * 0.55, REST_YAW + s * 0.25, 0);
+    root.quaternion.copy(spin).multiply(base.setFromEuler(euler));
     root.position.y = -s * 1.6;
     root.scale.setScalar(1 - s * 0.18);
     canvas.style.opacity = String(1 - s * 0.85);
@@ -901,7 +1013,7 @@ export function initHeroBoard(container: HTMLElement, { reduce, onPick, onReady 
     const settling =
       !!drag ||
       Math.abs(pointer.tx - pointer.x) + Math.abs(pointer.ty - pointer.y) > 0.001 ||
-      parts.some((p) => Math.abs((p.pick === hovered ? 0.18 : 0) - p.lift) > 0.002);
+      parts.some((p) => Math.abs(liftFor(p, focus) - p.lift) > 0.002);
     if (visible && (!reduce || settling)) raf = requestAnimationFrame(frame);
   };
   function requestRender() {
@@ -912,16 +1024,27 @@ export function initHeroBoard(container: HTMLElement, { reduce, onPick, onReady 
   readScroll();
   requestRender();
 
-  return () => {
-    cancelAnimationFrame(raf);
-    ac.abort();
-    ro.disconnect();
-    io.disconnect();
-    disposables.forEach((d) => d.dispose());
-    renderer.dispose();
-    canvas.remove();
-    tip.remove();
-    hint.remove();
-    clearTimeout(tipTimer);
+  return {
+    show(i) {
+      if (i === step) return;
+      step = i;
+      stepAt = performance.now();
+      requestRender();
+    },
+    hold(on) {
+      void on; // the board no longer turns, so there is nothing to hold; kept for the page's API
+      requestRender();
+    },
+    destroy() {
+      cancelAnimationFrame(raf);
+      ac.abort();
+      ro.disconnect();
+      io.disconnect();
+      disposables.forEach((d) => d.dispose());
+      renderer.dispose();
+      canvas.remove();
+      tip.remove();
+      clearTimeout(tipTimer);
+    },
   };
 }

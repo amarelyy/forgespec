@@ -56,7 +56,7 @@ describe('board shortcuts', () => {
     await userEvent.keyboard('?');
     const dialog = within(screen.getByRole('dialog', { name: 'Keyboard shortcuts' }));
     expect(dialog.getByText('Duplicate')).toBeInTheDocument();
-    expect(dialog.getByText('Rotate a quarter turn clockwise')).toBeInTheDocument();
+    expect(dialog.getByText('Rotate clockwise')).toBeInTheDocument();
     localStorage.removeItem('fs.listshare');
   });
 });

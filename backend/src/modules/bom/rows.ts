@@ -23,6 +23,7 @@ export interface BomRow {
   mpn: string;
   manufacturer: string;
   name: string;
+  description: string;
   category: string;
   package_type: string;
   datasheet_url: string;
@@ -36,7 +37,7 @@ export interface BomRow {
 export async function loadBomRows(q: Queryable, projectId: string, statuses?: BomRow['status'][]): Promise<BomRow[]> {
   const rows = await many<BomRow>(
     q,
-    `select b.*, c.mpn, c.manufacturer, c.name, c.category, c.package_type, c.datasheet_url, c.lifecycle_status,
+    `select b.*, c.mpn, c.manufacturer, c.name, c.description, c.category, c.package_type, c.datasheet_url, c.lifecycle_status,
             c.stock, c.source, c.price as component_price, c.specs as component_specs
        from bom_items b join components c on c.id = b.component_id
       where b.project_id = $1 order by b.created_at, b.id`,

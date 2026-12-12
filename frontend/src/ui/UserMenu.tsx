@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { User } from '../index';
+import { ThemeToggle } from './ThemeToggle';
 
 /** Signed-in header control: a three-line menu button that opens the account panel. */
 export function UserMenu({ user, onLogout }: { user: User; onLogout: () => void }) {
@@ -52,18 +53,15 @@ export function UserMenu({ user, onLogout }: { user: User; onLogout: () => void 
             <small>{user.email}</small>
           </div>
           <nav aria-label="Pages">
-            <a href="#top" onClick={() => setOpen(false)}>
+            <a href="/#top" onClick={() => setOpen(false)}>
               Home
             </a>
             <a href="/dashboard">Dashboard</a>
             <p className="umenu-label">Settings</p>
-            {/* Settings pages are not built yet. */}
-            <span className="umenu-sub is-soon" aria-disabled="true">
-              Account Profile <small>Soon</small>
-            </span>
-            <span className="umenu-sub is-soon" aria-disabled="true">
-              System Settings <small>Soon</small>
-            </span>
+            <a className="umenu-sub" href="/settings">
+              Account settings
+            </a>
+            <ThemeToggle asMenuItem />
           </nav>
           <button
             type="button"

@@ -39,10 +39,12 @@ export async function testApp() {
   const api = request(app);
 
   let n = 0;
-  const signup = async (name = 'User') => {
+  /** A new account. Its email counts as verified unless `verified: false` (only the verification tests need that). */
+  const signup = async (name = 'User', { verified = true } = {}) => {
     const email = `${name.toLowerCase()}${++n}@example.com`;
     const res = await api.post('/api/v1/auth/register').send({ email, name, password: 'Password123' });
     if (res.status !== 201) throw new Error(`register failed: ${JSON.stringify(res.body)}`);
+    if (verified) await ctx.db.query('update users set email_verified_at = now() where id = $1', [res.body.user.id]);
     return { email, token: res.body.access_token as string, refresh: res.body.refresh_token as string, id: res.body.user.id as string };
   };
   const as = (token: string) => ({

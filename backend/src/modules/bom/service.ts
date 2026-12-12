@@ -84,7 +84,7 @@ export function itemDto(r: BomRow, issues: ItemIssue[] = []) {
     created_at: r.created_at,
     updated_at: r.updated_at,
     component: {
-      id: r.component_id, mpn: r.mpn, manufacturer: r.manufacturer, name: r.name, category: r.category, package_type: r.package_type,
+      id: r.component_id, mpn: r.mpn, manufacturer: r.manufacturer, name: r.name, description: r.description ?? '', category: r.category, package_type: r.package_type,
       datasheet_url: r.datasheet_url, lifecycle_status: r.lifecycle_status, stock: r.stock, source: r.source,
       supply_risk: supplyRisk({ lifecycle_status: r.lifecycle_status, stock: r.stock }),
     },

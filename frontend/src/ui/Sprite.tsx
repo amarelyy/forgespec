@@ -25,14 +25,30 @@ export function Icon({ name, size, className = '' }: { name: IconName; size?: nu
   );
 }
 
-export function LogoMark() {
+/**
+ * The logo: a pixel-art chip on a 16 x 16 grid, four legs top and bottom, "FS" printed on it.
+ * Drawn at whole multiples of 16 px (16, 32, 48) so every pixel stays square. Same drawing as public/favicon.svg.
+ */
+export function LogoMark({ className = 'logo-mark' }: { className?: string }) {
   return (
-    <svg viewBox="0 0 26 26" aria-hidden="true">
-      <rect x="1" y="1" width="24" height="24" rx="6" fill="#2563eb" />
-      <path d="M8 7v12M8 10h5a3 3 0 0 1 3 3v6" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" />
-      <circle cx="8" cy="7" r="2.2" fill="#fff" />
-      <circle cx="16" cy="19" r="2.2" fill="#fff" />
-      <circle cx="8" cy="19" r="2.2" fill="#fff" />
+    <svg className={className} viewBox="0 0 16 16" shapeRendering="crispEdges" aria-hidden="true">
+      <path fill="#94a3b8" d="M3 1h1v2H3zM6 1h1v2H6zM9 1h1v2H9zM12 1h1v2h-1zM3 13h1v2H3zM6 13h1v2H6zM9 13h1v2H9zM12 13h1v2h-1z" />
+      <path fill="#2563eb" d="M3 3h10v1H3zM2 4h12v8H2z" />
+      <path fill="#1e3a8a" d="M3 12h10v1H3z" />
+      <path fill="#ffffff" d="M4 5h3v1H4zM4 6h1v1H4zM4 7h2v1H4zM4 8h1v2H4zM9 5h3v1H9zM9 6h1v1H9zM9 7h3v1H9zM11 8h1v1h-1zM9 9h3v1H9z" />
     </svg>
+  );
+}
+
+/**
+ * The landing page wordmark: "ForgeSpec" with the chip standing in for the "o". The chip's body is as tall as the
+ * capitals, so its legs stick out above and below the letters. The workspace shows the chip on its own (LogoMark).
+ */
+export function Wordmark() {
+  return (
+    <span className="wordmark" aria-hidden="true">
+      F<LogoMark className="wm-chip" />
+      rge<span className="wm-spec">Spec</span>
+    </span>
   );
 }

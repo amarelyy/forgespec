@@ -1,11 +1,12 @@
 import { FocusEvent, PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
 import { MenuVisual } from './MenuVisual';
+import { Icon } from './Sprite';
 import { siteMenus } from './siteMap';
 import type { SiteItem as Item } from './siteMap';
 
 /**
- * Main header navigation, following docs/image.png, styled as a mega menu: bold uppercase tabs centred in the header,
- * a full-width panel with text columns, and a preview on the right that explains whichever item is hovered.
+ * Main header navigation, GitHub-style: five tabs (four menus with a chevron and one plain link), each menu a
+ * full-width panel with text columns and a preview on the right that explains whichever item is hovered.
  * Every item gets a small looping 3D preview that acts out what the page does.
  * The pages come from siteMap.ts (the footer lists the same ones).
  */
@@ -84,6 +85,14 @@ export function SiteNav({ signedIn, onNeedLogin, onLibrary, onEnterWorkspace }: 
         </button>
       );
     }
+    if (it.href) {
+      return (
+        <a className={cls} href={it.href} target="_blank" rel="noreferrer" {...show} onClick={() => openMenu(null)}>
+          <span className="sn-name">{it.label}</span>
+          {desc}
+        </a>
+      );
+    }
     if (it.soon) {
       return (
         <span className={`${cls} is-soon`} aria-disabled="true" tabIndex={0} {...show}>
@@ -108,7 +117,14 @@ export function SiteNav({ signedIn, onNeedLogin, onLibrary, onEnterWorkspace }: 
   return (
     <nav className="site-nav" aria-label="Main" ref={navRef} onBlur={onBlur}>
       <ul className="sn-bar">
-        {menus.map((m) => (
+        {menus.map((m) =>
+          m.link ? (
+            <li key={m.id}>
+              <a className="sn-top" href={m.link} onClick={() => openMenu(null)}>
+                {m.label}
+              </a>
+            </li>
+          ) : (
           <li key={m.id} onPointerEnter={hoverOpen(m.id)} onPointerLeave={hoverClose}>
             <button
               type="button"
@@ -123,12 +139,14 @@ export function SiteNav({ signedIn, onNeedLogin, onLibrary, onEnterWorkspace }: 
               }}
             >
               {m.label}
+              <Icon name="chev" className="sn-chev" />
             </button>
           </li>
-        ))}
+          ),
+        )}
       </ul>
 
-      {menus.map((m) => (
+      {menus.filter((m) => !m.link).map((m) => (
         <div key={m.id} id={`sn-${m.id}`} className="sn-panel" hidden={open !== m.id} onPointerEnter={hoverStay} onPointerLeave={hoverClose}>
           <div className="sn-grid">
             {m.groups.map((g) => (

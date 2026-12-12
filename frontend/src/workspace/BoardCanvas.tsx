@@ -18,7 +18,7 @@ import {
 } from '@xyflow/react';
 import type { Connection, Edge, EdgeProps, FinalConnectionState, Node, NodeProps, ReactFlowInstance } from '@xyflow/react';
 import type { BomItem } from '../index';
-import { CARD_W, cardSpecs, Lane, MIN_RAIL, Point, RAIL_H, railLabel } from './layout';
+import { CARD_W, Lane, MIN_RAIL, Point, RAIL_H, railLabel } from './layout';
 import { onBoard, Pcb, PCB_COLORS, Silk } from './pcb';
 import { isJoint, JOINT } from './wiring';
 
@@ -40,6 +40,7 @@ const turn = (side: Position, rot: number) => SIDES[(SIDES.indexOf(side) + Math.
 /** A part turned on its side is narrower and taller. */
 export const TALL_W = 132;
 const partWidth = (rot: number) => (rot % 180 ? TALL_W : CARD_W);
+const STATE_LABEL = { ok: 'Match', warning: 'Warning', error: 'Error' } as const;
 /** The port id that faces `side` once the part is turned by `rot`; top has a target and a source port. */
 function portFacing(side: Position, rot: number, role: 'source' | 'target'): string {
   const base = turn(side, -rot);
@@ -112,17 +113,17 @@ function Part({ data, selected }: NodeProps<PartNode>) {
       <Handle id="l" type="source" position={turn(Position.Left, rot)} className="ws-port" />
       <Handle id="r" type="source" position={turn(Position.Right, rot)} className="ws-port" />
       <Handle id="b" type="source" position={turn(Position.Bottom, rot)} className="ws-port" />
-      <span className="ws-part-top">
-        <b>{item.designator || 'Part'}</b>
-        <span className={`ws-dot is-${status}`} title={status === 'ok' ? 'Compatible' : status} />
+      {/* Only what tells parts apart on the board: does it fit, what is it, how many. The rest lives in the side panel. */}
+      <span className={`ws-part-state is-${status}`}>
+        <span className={`ws-dot is-${status}`} aria-hidden="true" />
+        {STATE_LABEL[status]}
       </span>
       <strong className="mono">{item.component.mpn}</strong>
-      <small>{cardSpecs(item).join(' | ') || 'No specs'}</small>
-      <small>
-        Qty {item.quantity}
-        {status !== 'ok' && <em>{status === 'error' ? 'Error' : 'Warning'}</em>}
-        {item.component.supply_risk.level !== 'none' && <em>Supply risk</em>}
-      </small>
+      {item.quantity > 1 && (
+        <span className="ws-part-qty" aria-label={`Quantity ${item.quantity}`}>
+          &times;{item.quantity}
+        </span>
+      )}
     </div>
   );
 }
