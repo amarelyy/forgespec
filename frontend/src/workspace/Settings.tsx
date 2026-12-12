@@ -8,6 +8,7 @@ import type {
   Project,
   Role,
 } from "../index";
+import { Avatar, pictureFromFile } from "./Avatar";
 import { errorText, useSession } from "./context";
 import { Modal } from "./Modal";
 import { useProject, useProjects } from "./projects";
@@ -40,11 +41,13 @@ export function Settings() {
   if (!id) {
     return (
       <section className="ws-page set-page">
-        <Link className="ws-link" to="/dashboard">
-          &larr; Back to projects
-        </Link>
         <div className="ws-pagehead">
-          <h1>Profile settings</h1>
+          <div className="ws-titles">
+            <Link className="ws-backlink" to="/dashboard">
+              &larr; Back to projects
+            </Link>
+            <h1>Account settings</h1>
+          </div>
         </div>
         <div className="set-panel">
           <Profile />
@@ -109,18 +112,20 @@ export function Settings() {
 function Profile() {
   const { api, user, setUser } = useSession();
   const [name, setName] = useState(user.name);
+  const [username, setUsername] = useState(user.username ?? "");
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [msg, setMsg] = useState<{
     ok: boolean;
     text: string;
-    form: "name" | "password";
+    form: "name" | "password" | "photo";
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [show, setShow] = useState(false);
   const shown = name.trim() || user.name;
-  const initials = shown.split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
   const strength = passwordStrength(next);
+  const handle = username.trim().toLowerCase();
+  const accountChanged = (name.trim() && name.trim() !== user.name) || handle !== (user.username ?? "");
 
   const save = async (e: FormEvent, form: "name" | "password") => {
     e.preventDefault();
@@ -128,8 +133,13 @@ function Profile() {
     setMsg(null);
     try {
       if (form === "name") {
-        setUser(await api.auth.updateProfile({ name: name.trim() }));
-        setMsg({ ok: true, text: "Name saved.", form });
+        setUser(
+          await api.auth.updateProfile({
+            name: name.trim(),
+            ...(handle !== (user.username ?? "") ? { username: handle || null } : {}),
+          }),
+        );
+        setMsg({ ok: true, text: "Account saved.", form });
       } else {
         await api.auth.updateProfile({
           current_password: current,
@@ -145,7 +155,25 @@ function Profile() {
     setBusy(false);
   };
 
-  const note = (form: "name" | "password") =>
+  const setPhoto = async (file: File | null | undefined) => {
+    setMsg(null);
+    try {
+      const avatar = file ? await pictureFromFile(file) : null;
+      setUser(await api.auth.updateProfile({ avatar }));
+      setMsg({ ok: true, text: file ? "Picture updated." : "Picture removed.", form: "photo" });
+    } catch (err) {
+      // The resizer's own messages ("over 8 MB") are already written for people; server errors go through errorText.
+      const fromServer = err instanceof Error && "status" in err;
+      const text = fromServer
+        ? errorText(err)
+        : err instanceof Error && err.constructor === Error
+          ? err.message
+          : "Could not read that picture. Try another file.";
+      setMsg({ ok: false, text, form: "photo" });
+    }
+  };
+
+  const note = (form: "name" | "password" | "photo") =>
     msg?.form === form && (
       <p
         className={msg.ok ? "ws-muted" : "ws-error"}
@@ -158,22 +186,44 @@ function Profile() {
   return (
     <div className="pf">
       <div className="pf-hero">
-        <span className="pf-avatar" aria-hidden="true">
-          {initials}
-        </span>
-        <div>
+        <Avatar name={shown} src={user.avatar} size={72} className="pf-photo" />
+        <div className="pf-who">
           <strong>{shown}</strong>
-          <span className="ws-muted">{user.email}</span>
+          <span className="ws-muted">
+            {user.username ? `@${user.username}` : "No username yet"} &middot; {user.email}
+          </span>
+          <span className="pf-photo-actions">
+            <label className="btn ws-sm">
+              {user.avatar ? "Change picture" : "Upload picture"}
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                className="pf-file"
+                onChange={(e) => {
+                  void setPhoto(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+            {user.avatar && (
+              <button type="button" className="ws-link" onClick={() => void setPhoto(null)}>
+                Remove
+              </button>
+            )}
+          </span>
+          {note("photo")}
         </div>
       </div>
+
+      {!user.username && (
+        <p className="pf-nudge" role="note">
+          Pick a username so teammates can find you when they invite people to a project.
+        </p>
+      )}
 
       <div className="pf-grid">
       <form className="ws-form set-card" onSubmit={(e) => save(e, "name")}>
         <h2>Account</h2>
-        <label>
-          Email
-          <input value={user.email} disabled />
-        </label>
         <label>
           Name
           <input
@@ -182,15 +232,33 @@ function Profile() {
             required
           />
         </label>
+        <label>
+          Username
+          <span className="pf-handle">
+            <span aria-hidden="true">@</span>
+            <input
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder="e.g. ana.builds"
+              autoComplete="username"
+              pattern="[A-Za-z0-9][A-Za-z0-9._\-]{2,29}"
+              title="3 to 30 letters, numbers, dots, dashes or underscores"
+              maxLength={30}
+            />
+          </span>
+
+        </label>
         {note("name")}
         <button
           type="submit"
           className="btn btn-primary ws-sm"
-          disabled={busy || !name.trim() || name.trim() === user.name}
+          disabled={busy || !name.trim() || !accountChanged}
         >
-          Save name
+          Save account
         </button>
       </form>
+
+      <EmailCheck />
 
       <form className="ws-form set-card" onSubmit={(e) => save(e, "password")}>
         <h2>Password</h2>
@@ -239,6 +307,141 @@ function Profile() {
         </button>
       </form>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Email: the address in a box (the arrow opens a field to change it) and, until it is confirmed, a warning on the
+ * right with the button that emails a 6-digit code. Inviting people to a project needs a confirmed email.
+ */
+export function EmailCheck() {
+  const { api, user, setUser } = useSession();
+  const [editing, setEditing] = useState(false);
+  const [next, setNext] = useState(user.email);
+  const [code, setCode] = useState("");
+  const [sent, setSent] = useState(false);
+  const [devCode, setDevCode] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const run = async (fn: () => Promise<void>) => {
+    setError("");
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      setError(errorText(e));
+    }
+    setBusy(false);
+  };
+  const send = () =>
+    run(async () => {
+      const r = await api.auth.sendEmailCode();
+      setSent(true);
+      setDevCode(r.dev_code ?? "");
+    });
+  const verify = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => setUser(await api.auth.verifyEmail(code)));
+  };
+  const change = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      setUser(await api.auth.updateProfile({ email: next.trim() }));
+      setEditing(false);
+      setSent(false);
+      setCode("");
+    });
+  };
+
+  // Two columns on two lines: "Email" level with the warning, the address box level with its button.
+  return (
+    <div className={`set-card em-card${user.email_verified ? " is-done" : ""}`}>
+      <h2 className="em-label">Email</h2>
+      <div className="em-box">
+        <span className="em-addr">{user.email}</span>
+        {user.email_verified && <span className="pill p-ok">Verified</span>}
+        <button
+          type="button"
+          className="em-toggle"
+          aria-expanded={editing}
+          aria-label="Change email"
+          title="Change email"
+          onClick={() => (setEditing((o) => !o), setNext(user.email))}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true" className="ico">
+            <path d="M6 9l6 6 6-6" />
+          </svg>
+        </button>
+      </div>
+      {editing && (
+        <form className="em-change" onSubmit={change}>
+          <label className="sr-only" htmlFor="em-new">
+            New email
+          </label>
+          <input id="em-new" type="email" autoComplete="email" value={next} onChange={(e) => setNext(e.target.value)} required />
+          <button type="submit" className="btn btn-primary ws-sm" disabled={busy || !next.trim() || next.trim().toLowerCase() === user.email}>
+            Save
+          </button>
+        </form>
+      )}
+
+      {!user.email_verified && (
+        <>
+          <p className="em-warn" role="note">
+            <span className="em-bang" aria-hidden="true">
+              !
+            </span>
+            Verify your email to invite people
+          </p>
+          {sent ? (
+            <form className="em-verify" onSubmit={verify}>
+              <label className="sr-only" htmlFor="em-code">
+                Code from the email
+              </label>
+              <input
+                id="em-code"
+                className="pf-code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                placeholder="6-digit code"
+                pattern="\d{6}"
+                maxLength={6}
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                required
+              />
+              <button type="submit" className="btn btn-primary" disabled={busy || code.length !== 6}>
+                Verify
+              </button>
+            </form>
+          ) : (
+            <button type="button" className="btn btn-primary em-send" onClick={send} disabled={busy}>
+              Send code to email
+            </button>
+          )}
+          {(sent || devCode) && (
+            <p className="em-extra">
+              {sent && (
+                <button type="button" className="ws-link" onClick={send} disabled={busy}>
+                  Send again
+                </button>
+              )}
+              {devCode && (
+                <span className="ws-muted">
+                  Test code: <strong className="mono">{devCode}</strong>
+                </span>
+              )}
+            </p>
+          )}
+        </>
+      )}
+      {error && (
+        <p className="ws-error em-error" role="alert">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
@@ -314,10 +517,7 @@ export function Notifications({ onUnread }: { onUnread?: (count: number) => void
           Mark all as read
         </button>
       </div>
-      <p className="ws-muted">
-        You hear about BOM changes your teammates make, new critical errors, and
-        changes to your role.
-      </p>
+
       {error && (
         <p className="ws-error" role="alert">
           {error}
@@ -375,7 +575,8 @@ export function Notifications({ onUnread }: { onUnread?: (count: number) => void
   );
 }
 
-function Members({ project }: { project: Project }) {
+/** The project's members and roles. The Team page brings people in its own way, so it leaves out the add form. */
+export function Members({ project, withAdd = true }: { project: Project; withAdd?: boolean }) {
   const { api, user } = useSession();
   const navigate = useNavigate();
   const [members, setMembers] = useState<Member[] | null>(null);
@@ -431,10 +632,6 @@ function Members({ project }: { project: Project }) {
     <div className="set-stack">
       <div className="set-card">
         <h2>Members</h2>
-        <p className="ws-muted">
-          Viewers can read the BOM. Editors can change it. Admins also manage
-          members, the audit log and backups.
-        </p>
         {error && (
           <p className="ws-error" role="alert">
             {error}
@@ -458,10 +655,16 @@ function Members({ project }: { project: Project }) {
                 {members.map((m) => (
                   <tr key={m.user_id}>
                     <td>
-                      {m.name}
-                      {m.user_id === user.id && (
-                        <span className="ws-muted"> (you)</span>
-                      )}
+                      <span className="set-person">
+                        <Avatar name={m.name} src={m.avatar} size={28} />
+                        <span>
+                          {m.name}
+                          {m.user_id === user.id && (
+                            <span className="ws-muted"> (you)</span>
+                          )}
+                          {m.username && <small className="ws-muted">@{m.username}</small>}
+                        </span>
+                      </span>
                     </td>
                     <td>{m.email}</td>
                     <td>
@@ -510,13 +713,9 @@ function Members({ project }: { project: Project }) {
         )}
       </div>
 
-      {admin && (
+      {admin && withAdd && (
         <form className="ws-form set-card" onSubmit={invite}>
           <h2>Add a member</h2>
-          <p className="ws-muted">
-            They need a ForgeSpec account first. They will see the project on
-            their dashboard straight away.
-          </p>
           <div className="set-row">
             <label>
               Email
@@ -732,10 +931,7 @@ function Backups({ projectId }: { projectId: string }) {
           Back up now
         </button>
       </div>
-      <p className="ws-muted">
-        A backup is a full copy of the BOM. Restoring replaces the current BOM
-        with it; versions stay as they are.
-      </p>
+      <p className="ws-muted">A full copy of the BOM.</p>
       {error && (
         <p className="ws-error" role="alert">
           {error}

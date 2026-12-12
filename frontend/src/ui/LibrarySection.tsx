@@ -1,50 +1,47 @@
-import { RefObject, useState } from 'react';
+import { RefObject } from 'react';
 import { PartDrawer } from './PartDrawer';
 import type { useSearch } from './useSearch';
 
 interface Props {
-  inputRef: RefObject<HTMLInputElement | null>;
+  inputRef: RefObject<HTMLDivElement | null>;
   search: ReturnType<typeof useSearch>;
   signedIn: boolean;
-  onNeedLogin: (reason: string) => void;
-  onGuest: () => void;
-  onSignUp: () => void;
+  /** A part picked elsewhere on the page (the parts strip) to open here. */
+  request?: { q: string; n: number };
+  /** Opens the workspace, on the chosen part when there is one (guests sign in first). */
+  onOpenWorkspace: (mpn: string | null) => void;
+  /** Opens the Custom Part Creator with an empty part (guests sign in first). */
+  onBlank: () => void;
 }
 
-/** Real part numbers from the sample: one click searches for them in the library. */
-// Must be parts the backend's sample catalogue (backend/src/modules/distributor/mock.ts) has, or the chip finds nothing.
-const TRY = ['LM7805', 'BME280', 'ESP32-WROOM-32', 'SG90'];
-
-/** Comes right after the walkthrough: "you watched it, now try it". The header search ("/") covers quick look-ups. */
-export function LibrarySection({ inputRef, search, signedIn, onNeedLogin, onGuest, onSignUp }: Props) {
-  const [request, setRequest] = useState<{ q: string; n: number }>();
-
+/** Two ways in: start from a blank component, or choose a part from the library. Both boxes are the same height. */
+export function LibrarySection({ inputRef, search, signedIn, request, onOpenWorkspace, onBlank }: Props) {
   return (
     <section className="block lib-section" id="library" aria-labelledby="library-title">
-      <div className="wrap lib-section-grid">
-        <div className="lib-copy">
-          <h2 id="library-title">Now try it yourself</h2>
-          <p>Search any part number and read the specs the way ForgeSpec parses them. No account needed.</p>
-          <div className="lib-try" role="group" aria-label="Try a part number">
-            <span aria-hidden="true">Try</span>
-            {TRY.map((q) => (
-              <button key={q} type="button" onClick={() => setRequest((r) => ({ q, n: (r?.n ?? 0) + 1 }))}>
-                {q}
-              </button>
-            ))}
-          </div>
-          {!signedIn && (
-            <div className="lib-acts">
-              <button type="button" className="btn btn-primary" onClick={onGuest}>
-                Browse parts as guest
-              </button>
-              <button type="button" className="btn btn-outline" onClick={onSignUp}>
-                Sign Up
+      <div className="wrap">
+        <h2 id="library-title" className="strip-title lib-title">
+          Simulate bill of components on our workspace
+        </h2>
+        <div className="lib-split">
+          <div className="drawer lib-blank" aria-label="Blank component">
+            <div className="dr-head">
+              <b>Blank component</b>
+            </div>
+            <button type="button" className="lib-blank-body" onClick={onBlank} aria-label="Start a blank component">
+              <span className="lib-blank-art" aria-hidden="true">
+                <svg viewBox="0 0 24 24" className="ico">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+              </span>
+            </button>
+            <div className="dr-foot">
+              <button type="button" className="btn btn-primary dr-open" onClick={onBlank}>
+                Start blank
               </button>
             </div>
-          )}
+          </div>
+          <PartDrawer title="Choose part" inputRef={inputRef} search={search} signedIn={signedIn} request={request} onOpenWorkspace={onOpenWorkspace} />
         </div>
-        <PartDrawer inputRef={inputRef} search={search} signedIn={signedIn} onNeedLogin={onNeedLogin} request={request} />
       </div>
     </section>
   );

@@ -10,6 +10,7 @@ import { bomRoutes } from './modules/bom/routes';
 import { componentRoutes } from './modules/components/routes';
 import { exportRoutes } from './modules/export/routes';
 import { geoRoutes } from './modules/geo/routes';
+import { inviteLinkRoutes } from './modules/invitations/links';
 import { invitationRoutes } from './modules/invitations/routes';
 import { notificationRoutes } from './modules/notifications/routes';
 import { projectRoutes } from './modules/projects/routes';
@@ -46,6 +47,7 @@ export function createApp(ctx: AppContext) {
   api.use(versionRoutes(ctx));
   api.use(teamRoutes(ctx));
   api.use(invitationRoutes(ctx));
+  api.use(inviteLinkRoutes(ctx));
   api.use(exportRoutes(ctx));
   api.use(backupRoutes(ctx));
   api.use(subAssemblyRoutes(ctx));

@@ -90,10 +90,10 @@ describe('project rules page', () => {
     await screen.findAllByText('Wing loading', {}, { timeout: 4000 });
     expect(list().queryByText('Bus speed')).not.toBeInTheDocument();
     expect(screen.getByText('Made in this project')).toBeInTheDocument();
-    expect(screen.getAllByText('Built in')[0]).toBeInTheDocument();
+    expect(screen.getAllByText('Built-in')[0]).toBeInTheDocument();
     await userEvent.click(screen.getByRole('tab', { name: /Available to add/ }));
     expect(list().getByText('Bus speed')).toBeInTheDocument();
-    expect(screen.getAllByText('Your library')[0]).toBeInTheDocument();
+    expect(screen.getAllByText('Global')[0]).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Use Bus speed in this project' }));
     expect(state.setActive).toHaveBeenCalledWith('p1', 'l1', true);
     expect(screen.getByRole('status')).toHaveTextContent(/now used in this project/);

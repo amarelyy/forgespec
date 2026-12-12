@@ -6,7 +6,19 @@ import { requireAuth, userId } from '../../middleware/auth';
 import { newPassword, signUpEmail } from './credentials';
 import { githubRoutes } from './github';
 import { googleRoutes } from './google';
-import { getProfile, login, logout, refresh, register, updateProfile } from './service';
+import { getProfile, login, logout, refresh, register, sendEmailCode, updateProfile, verifyEmailCode } from './service';
+
+/** 3 to 30 characters: lower-case letters, digits, dot, dash and underscore, starting with a letter or digit. */
+const username = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9][a-z0-9._-]{2,29}$/, 'Use 3 to 30 letters, numbers, dots, dashes or underscores');
+/** A small picture the browser already shrank: PNG, JPEG or WebP as a data URL, at most about 300 KB. */
+const avatar = z
+  .string()
+  .max(400_000, 'That picture is too large')
+  .regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/, 'Use a PNG, JPEG or WebP picture');
 
 export function authRoutes(ctx: AppContext) {
   const r = Router();
@@ -42,11 +54,28 @@ export function authRoutes(ctx: AppContext) {
   r.put('/profile', requireAuth, async (req, res) => {
     const input = parse(
       z
-        .object({ name: z.string().trim().min(1).max(100).optional(), current_password: z.string().optional(), new_password: newPassword.optional() })
-        .refine((b) => b.name !== undefined || b.new_password !== undefined, 'nothing to update'),
+        .object({
+          name: z.string().trim().min(1).max(100).optional(),
+          email: signUpEmail.optional(),
+          username: username.nullable().optional(),
+          avatar: avatar.nullable().optional(),
+          current_password: z.string().optional(),
+          new_password: newPassword.optional(),
+        })
+        .refine((b) => [b.name, b.email, b.new_password, b.username, b.avatar].some((v) => v !== undefined), 'nothing to update'),
       req.body,
     );
     res.json({ user: await updateProfile(ctx, userId(req), input) });
+  });
+
+  // Confirm the account's email with a 6-digit code (needed before inviting anyone to a project).
+  r.post('/profile/verify-email/send', requireAuth, async (req, res) => {
+    res.json(await sendEmailCode(ctx, userId(req)));
+  });
+
+  r.post('/profile/verify-email', requireAuth, async (req, res) => {
+    const { code } = parse(z.object({ code: z.string().trim().regex(/^\d{6}$/, 'The code has 6 digits') }), req.body);
+    res.json({ user: await verifyEmailCode(ctx, userId(req), code) });
   });
 
   return r;

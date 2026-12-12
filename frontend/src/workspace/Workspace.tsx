@@ -358,15 +358,13 @@ export function Workspace() {
       {actions &&
         createPortal(
           <>
-            <div className="ws-switch" role="group" aria-label="View">
-              <button type="button" aria-pressed={share === 0} onClick={() => setShare(0)} title="Show the board only">
-                Canvas
-              </button>
-              <button type="button" aria-pressed={share === 1} onClick={() => setShare(1)} title="Show the parts list only">
-                List
-              </button>
-            </div>
             <span className="ws-role">{project.role}</span>
+            {project.role === 'admin' && (
+              <Link className="btn ws-sm ws-invite" to="../team" relative="path" title="Bring a teammate into this project">
+                <WsIcon name="team" />
+                Invite
+              </Link>
+            )}
             {canEdit && (
               <button type="button" className="btn btn-primary ws-sm" onClick={() => setDialog('commit')}>
                 Commit
@@ -440,14 +438,23 @@ export function Workspace() {
               </button>
             </>
           )}
-          <button type="button" className="btn ws-sm ws-keysbtn" onClick={() => setDialog('keys')} title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">
-            <kbd>?</kbd>
-          </button>
           {share < 1 && (
-            <button type="button" className="btn ws-sm" onClick={() => (setPositions({}), setRailGeo({}), setShifts({}), setLayoutRun((n) => n + 1))}>
+            <button type="button" className="btn btn-primary ws-sm" onClick={() => (setPositions({}), setRailGeo({}), setShifts({}), setLayoutRun((n) => n + 1))}>
               Auto-layout
             </button>
           )}
+          {/* Right end of the row: the view switch, then the shortcuts. */}
+          <div className="ws-switch ws-tools-end" role="group" aria-label="View">
+            <button type="button" aria-pressed={share === 0} onClick={() => setShare(0)} title="Show the board only">
+              Canvas
+            </button>
+            <button type="button" aria-pressed={share === 1} onClick={() => setShare(1)} title="Show the parts list only">
+              List
+            </button>
+          </div>
+          <button type="button" className="btn ws-sm ws-keysbtn" onClick={() => setDialog('keys')} title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">
+            <kbd>?</kbd>
+          </button>
         </div>
         {notice && !undo && <p className="ws-toast" role="status">{notice}</p>}
         {undo && (
@@ -576,10 +583,9 @@ function NameDialog({ title, label, button, required, onClose, onSubmit }: NameD
   return (
     <Modal title={title} onClose={onClose}>
       <form className="ws-form" onSubmit={submit}>
-        <label>
-          {label}
-          <input value={value} onChange={(e) => setValue(e.target.value)} maxLength={required ? 40 : 200} autoFocus />
-        </label>
+        {/* The hint sits inside the box, in grey, and leaves as soon as typing starts. */}
+        <input aria-label={label} placeholder={label} value={value} onChange={(e) => setValue(e.target.value)} maxLength={required ? 40 : 200} autoFocus />
+
         {error && <p className="ws-error" role="alert">{error}</p>}
         <button type="submit" className="btn btn-primary ws-sm" disabled={required && !value.trim()}>
           {button}
@@ -676,33 +682,33 @@ export const SHORTCUTS: { group: string; keys: [string[], string][] }[] = [
     group: 'Selected part',
     keys: [
       [[MOD, 'D'], 'Duplicate'],
-      [['Delete'], 'Delete (Backspace works too)'],
-      [[MOD, 'R'], 'Rotate a quarter turn clockwise'],
+      [['Delete'], 'Delete'],
+      [[MOD, 'R'], 'Rotate clockwise'],
       [[MOD, 'Shift', 'R'], 'Rotate anticlockwise'],
       [[MOD, 'C'], 'Copy'],
-      [['←', '↑', '→', '↓'], 'Nudge 10 (hold Shift for 50)'],
+      [['←', '↑', '→', '↓'], 'Nudge (Shift: further)'],
       [['Esc'], 'Deselect'],
     ],
   },
   {
     group: 'Board',
     keys: [
-      [[MOD, 'V'], 'Paste the copied part'],
-      [[MOD, 'Z'], 'Undo the last delete or duplicate'],
+      [[MOD, 'V'], 'Paste'],
+      [[MOD, 'Z'], 'Undo'],
       [['A'], 'Add a part'],
       [[MOD, 'S'], 'Commit a version'],
-      [['F'], 'Fit the board on screen'],
+      [['F'], 'Fit to screen'],
       [['1'], 'Canvas only'],
       [['2'], 'List only'],
-      [['Delete'], 'Remove the picked wire or joint'],
-      [['?'], 'Show these shortcuts'],
+      [['Delete'], 'Remove wire or joint'],
+      [['?'], 'Shortcuts'],
     ],
   },
 ];
 
 function Shortcuts({ onClose }: { onClose: () => void }) {
   return (
-    <Modal title="Keyboard shortcuts" onClose={onClose}>
+    <Modal title="Keyboard shortcuts" onClose={onClose} wide>
       <div className="ws-keys">
         {SHORTCUTS.map((g) => (
           <section key={g.group}>

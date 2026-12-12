@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { useSession } from './context';
+import { ThemeToggle } from '../ui/ThemeToggle';
+import { Avatar } from './Avatar';
 import { WsIcon } from './icons';
 import { Modal } from './Modal';
 import { Notifications } from './Settings';
@@ -71,16 +73,18 @@ export function UserMenu({ projectPath }: { projectPath?: string }) {
   return (
     <div className="ws-pop-wrap" ref={pop.ref}>
       <button type="button" className="ws-userbtn" aria-haspopup="menu" aria-expanded={pop.open} title={user.email} onClick={() => pop.setOpen((o) => !o)}>
-        <span className="ws-avatar">
-          <WsIcon name="user" />
-        </span>
+        {user.avatar ? (
+          <Avatar name={user.name} src={user.avatar} size={30} />
+        ) : (
+          <span className="ws-avatar">
+            <WsIcon name="user" />
+          </span>
+        )}
         <span className="ws-username">{user.name}</span>
       </button>
       {pop.open && (
         <div className="ws-pop ws-menu" role="menu">
-          <Link role="menuitem" to="/settings" onClick={close}>
-            Profile settings
-          </Link>
+          <ThemeToggle asMenuItem />
           {projectPath && (
             <Link role="menuitem" to={`${projectPath}/settings`} onClick={close}>
               Project settings

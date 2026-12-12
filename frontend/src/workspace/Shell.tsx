@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, NavLink, Outlet, useMatch } from 'react-router';
-import { LogoMark } from '../ui/Sprite';
+import { Wordmark } from '../ui/Sprite';
 import { WsIcon, WsIconName } from './icons';
 import { useProjects } from './projects';
 import { NotificationBell, UserMenu } from './TopMenus';
@@ -17,6 +17,7 @@ const PROJECT: Item[] = [
   ['bom', 'BOM', 'bom'],
   ['history', 'History', 'history'],
   ['sub-assemblies', 'Sub-asm', 'sub'],
+  ['team', 'Team', 'team'],
   ['export', 'Export', 'export'],
 ];
 const GLOBAL: Item[] = [
@@ -31,7 +32,6 @@ export function Shell() {
   const project = find(useMatch('/projects/:slug/*')?.params.slug);
   const projectId = project?.id;
   const onChecks = !!useMatch('/projects/:slug/compatibility'); // the same page as Rules
-  const bare = !!useMatch('/settings'); // Profile settings is a plain page: no sidebar
   const inShop = !!useMatch('/shop/*') || !!useMatch('/projects/:slug/shop/*');
   const [actions, setActions] = useState<HTMLElement | null>(null);
 
@@ -39,11 +39,10 @@ export function Shell() {
   const items: Item[] = projectId ? [...PROJECT, ...GLOBAL] : [['dashboard', 'Projects', 'dashboard'], ...GLOBAL];
 
   return (
-    <div className={`ws${bare ? ' is-bare' : ''}`}>
+    <div className="ws">
       <header className="ws-top">
-        <Link className="ws-brand" to="/dashboard">
-          <LogoMark />
-          ForgeSpec
+        <Link className="ws-brand" to="/" aria-label="ForgeSpec home">
+          <Wordmark />
         </Link>
         {project && (
           <>
@@ -54,16 +53,11 @@ export function Shell() {
           </>
         )}
         <div className="ws-actions" ref={setActions} />
-        <Link className="ws-about" to="/" title="What ForgeSpec is and how it works">
-          <WsIcon name="info" />
-          <span>Get to know us</span>
-        </Link>
         {inShop && <CartButton />}
         <NotificationBell />
         <UserMenu projectPath={project ? path(project) : undefined} />
       </header>
 
-      {!bare && (
       <nav className="ws-side" aria-label="Workspace">
         {projectId && (
           <Link to="/dashboard" className="ws-nav ws-back" aria-label="Back to projects" title="Back to projects">
@@ -72,13 +66,16 @@ export function Shell() {
           </Link>
         )}
         {items.map(([to, label, icon], i) => (
-          <NavLink key={to} to={`${base}/${to}`} className={({ isActive }) => `ws-nav${isActive || (to === 'rules' && onChecks) ? ' is-on' : ''}${projectId && i === PROJECT.length ? ' is-split' : ''}`}>
+          <NavLink key={to} to={`${base}/${to}`} className={({ isActive }) => `ws-nav${isActive || (to === 'rules' && onChecks) ? ' is-on' : ''}${i === items.length - GLOBAL.length ? ' is-split' : ''}`}>
             <WsIcon name={icon} />
             {label}
           </NavLink>
         ))}
+        <NavLink to="/settings" end className={({ isActive }) => `ws-nav ws-nav-end${isActive ? ' is-on' : ''}`}>
+          <WsIcon name="user" />
+          Account
+        </NavLink>
       </nav>
-      )}
 
       <main className="ws-main">
         <Outlet context={{ actions } satisfies ShellContext} />

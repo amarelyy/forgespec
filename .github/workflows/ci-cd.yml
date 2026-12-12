@@ -80,7 +80,7 @@ jobs:
             exit 1
           fi
       - name: Ask Render to deploy this commit
-        run: curl -fsS -X POST "$RENDER_DEPLOY_HOOK?ref=$GITHUB_SHA" > /dev/null
+        run: curl -fsS -X POST "$RENDER_DEPLOY_HOOK&ref=$GITHUB_SHA" > /dev/null
       - name: Wait until the new version answers
         run: |
           want="${GITHUB_SHA:0:7}"

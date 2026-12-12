@@ -43,10 +43,11 @@ describe('project board route', () => {
     expect(screen.getByRole('link', { name: 'Back to projects' })).toBeInTheDocument();
   });
 
-  it('links back to the landing page from the top bar', async () => {
+  it('keeps the top bar to the project tools, and the view switch sits in the board toolbar', async () => {
     await open('/projects/projek-besar/bom');
     await screen.findByRole('button', { name: /Add part/ }, { timeout: 4000 });
-    expect(screen.getByRole('link', { name: /Get to know us/ })).toHaveAttribute('href', '/');
+    expect(screen.queryByRole('link', { name: /Get to know us/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'View' })).toBeInTheDocument();
   });
 
   it('puts a board under the parts and opens its settings, and a rail opens its own', async () => {
@@ -55,6 +56,8 @@ describe('project board route', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Add board' }, { timeout: 4000 }));
     const panel = within(screen.getByRole('complementary', { name: 'Settings' }));
     expect(panel.getByRole('heading', { name: 'Main board' })).toBeInTheDocument();
+    expect(panel.getByRole('button', { name: 'Edit board name' })).toBeInTheDocument();
+    expect(panel.getByRole('button', { name: 'Close board settings' })).toBeInTheDocument();
     await userEvent.click(panel.getByRole('button', { name: 'Blue' }));
     expect(panel.getByRole('button', { name: 'Blue' })).toHaveAttribute('aria-pressed', 'true');
     await userEvent.click(panel.getByRole('button', { name: 'Add text on it' }));
@@ -62,9 +65,9 @@ describe('project board route', () => {
 
     fireEvent.click(screen.getAllByText('5V')[0]!); // a plain click: d3-drag cannot start a drag in jsdom
     const rail = within(screen.getByRole('complementary', { name: 'Settings' }));
-    expect(rail.getByText('Rail')).toBeInTheDocument();
+    expect(rail.getByRole('heading', { name: '5V' })).toBeInTheDocument();
     expect(within(rail.getByRole('region', { name: 'Parts on this rail' })).getAllByRole('button', { name: /MPN/ })).toHaveLength(2);
-    expect(rail.getByText(/move its 2 parts first/)).toBeInTheDocument();
+    expect(rail.getByText('Move its parts to delete')).toBeInTheDocument();
     localStorage.clear();
   });
 

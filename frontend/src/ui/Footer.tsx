@@ -1,8 +1,9 @@
 import { useState } from 'react';
+import { TEAM } from './About';
 import { MenuVisual } from './MenuVisual';
 import { siteMenus } from './siteMap';
 import type { SiteItem } from './siteMap';
-import { LogoMark } from './Sprite';
+import { Wordmark } from './Sprite';
 
 const REPO = 'https://github.com/amarelyy/forgespec';
 
@@ -33,10 +34,13 @@ type Preview = { label: string; desc: string; visual?: SiteItem['visual'] };
  */
 export function Footer({ signedIn, onNeedLogin, onLibrary, onGuest, onEnterWorkspace }: Props) {
   const [preview, setPreview] = useState<Preview | null>(null);
-  const groups = siteMenus(onLibrary, onEnterWorkspace && ((to) => onEnterWorkspace(to))).flatMap((m) => m.groups);
+  // Resources is the same two links as Contact below, so the footer leaves it out.
+  const groups = siteMenus(onLibrary, onEnterWorkspace && ((to) => onEnterWorkspace(to)))
+    .filter((m) => m.id !== 'resources')
+    .flatMap((m) => m.groups);
+  const group = (label: string) => groups.find((g) => g.label === label)!;
   // Projects and Browse/Your parts are short, so they share the first column; Project workspace gets its own.
-  const [projects, workspace, browse, yours] = groups;
-  const columns = [[projects!, browse!, yours!], [workspace!]];
+  const columns = [[group('Projects'), group('Browse'), group('Your parts')], [group('Project workspace')]];
 
   const show = (p: Preview) => ({ onPointerEnter: () => setPreview(p), onFocus: () => setPreview(p) });
 
@@ -134,10 +138,14 @@ export function Footer({ signedIn, onNeedLogin, onLibrary, onGuest, onEnterWorks
 
       <div className="wrap ft-bottom">
         <a className="logo" href="#top" aria-label="ForgeSpec, back to top">
-          <LogoMark />
-          ForgeSpec
+          <Wordmark />
         </a>
-        <span>&copy; 2026 ForgeSpec Team</span>
+        <span>
+          &copy; 2026 ForgeSpec &middot; Made by{' '}
+          <a href="/about">
+            {TEAM.map((p) => p.name).join(' & ')}
+          </a>
+        </span>
       </div>
     </footer>
   );

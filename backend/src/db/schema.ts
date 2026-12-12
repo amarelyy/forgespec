@@ -211,6 +211,35 @@ create table if not exists backups (
   created_at timestamptz not null default now()
 );
 
+-- Account profile: a chosen @username, a small profile picture (data URL) and whether the email was confirmed.
+alter table users add column if not exists username text;
+create unique index if not exists users_username on users (username);
+alter table users add column if not exists avatar text;
+alter table users add column if not exists email_verified_at timestamptz;
+
+-- One pending email code per user: stored hashed, short-lived, a few tries.
+create table if not exists email_codes (
+  user_id text primary key references users(id) on delete cascade,
+  code_hash text not null,
+  expires_at timestamptz not null,
+  attempts integer not null default 0,
+  sent_at timestamptz not null default now()
+);
+
+-- A shareable link that adds whoever opens it (after signing in) to a project with a set role.
+create table if not exists project_invite_links (
+  id text primary key,
+  project_id text not null references projects(id) on delete cascade,
+  created_by text not null references users(id) on delete cascade,
+  role text not null,
+  token_hash text not null unique,
+  expires_at timestamptz not null,
+  revoked boolean not null default false,
+  uses integer not null default 0,
+  created_at timestamptz not null default now()
+);
+create index if not exists project_invite_links_project_idx on project_invite_links (project_id);
+
 create table if not exists exports (
   id text primary key,
   project_id text not null references projects(id) on delete cascade,

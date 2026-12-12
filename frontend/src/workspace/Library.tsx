@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Link, Route, Routes, useNavigate, useParams } from "react-router";
+import { Link, Route, Routes, useNavigate, useParams, useSearchParams } from "react-router";
 import type {
   AttributeDef,
   Component,
@@ -7,7 +7,7 @@ import type {
   ParsedQuantity,
   Project,
 } from "../index";
-import { CATEGORY_LABEL, formatSpec, keySpecs, specLabel } from "../ui/format";
+import { CATEGORY_LABEL, formatSpec, keySpecs, partBlurb, readableSpec, specLabel } from "../ui/format";
 import { errorText, money, useSession } from "./context";
 import { WsIcon } from "./icons";
 import { nextDesignator, railLabel } from "./layout";
@@ -30,7 +30,9 @@ export function Library() {
 
 function Browse() {
   const { api } = useSession();
-  const [q, setQ] = useState("");
+  // Arriving from the landing page with a part ("?q=ESP32-WROOM-32E") starts with it searched.
+  const [search] = useSearchParams();
+  const [q, setQ] = useState(() => search.get("q") ?? "");
   const [category, setCategory] = useState("");
   const [source, setSource] = useState<Source>("");
   const [volts, setVolts] = useState("");
@@ -40,6 +42,19 @@ function Browse() {
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<Component | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  // "Full detail" from a board part opens the library on that part (?part=<component id>).
+  const wanted = search.get("part");
+  useEffect(() => {
+    if (!wanted) return;
+    let live = true;
+    api.library.get(wanted).then(
+      (c) => live && setSelected(c),
+      (e) => live && setError(errorText(e)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, wanted]);
 
   // "Works at 5 V": the part's supply range has to include that voltage.
   const v = Number(volts);
@@ -173,10 +188,7 @@ function Browse() {
             {results === null
               ? "Searching..."
               : `${total} ${total === 1 ? "part" : "parts"}`}
-            {results !== null &&
-              !q.trim() &&
-              source !== "custom" &&
-              ". Only parts already saved in ForgeSpec show here; search a part number to pull more from the distributor."}
+
           </p>
           {results?.length === 0 && (
             <p>
@@ -229,7 +241,7 @@ function Browse() {
           {selected ? (
             <PartDetail key={selected.id} part={selected} onRemoved={removed} />
           ) : (
-            <p className="ws-muted">Pick a part to see every spec.</p>
+            <p className="ws-muted">Pick a part.</p>
           )}
         </aside>
       </div>
@@ -262,78 +274,51 @@ function PartDetail({
 
   return (
     <>
-      <div className="ws-panel-head">
-        <div>
-          <h2 className="mono">{part.mpn}</h2>
-          <p className="ws-muted">{part.name}</p>
+      <section className="pp-section" aria-labelledby="lib-component">
+        <div className="pp-bar">
+          <h2 id="lib-component">Component</h2>
+          {part.source === "custom" && <span className="pp-bartag">Custom</span>}
         </div>
-        {part.source === "custom" && <span className="ws-role">Custom</span>}
-      </div>
-
-      <dl className="lib-facts">
-        <dt>Manufacturer</dt>
-        <dd>{part.manufacturer || "-"}</dd>
-        <dt>Category</dt>
-        <dd>{CATEGORY_LABEL[part.category] ?? part.category}</dd>
-        <dt>Package</dt>
-        <dd>{part.package_type || "-"}</dd>
-        <dt>Lifecycle</dt>
-        <dd className="cap">{part.lifecycle_status}</dd>
-        <dt>Stock</dt>
-        <dd>{part.stock ?? "-"}</dd>
-        <dt>Price</dt>
-        <dd>{part.price === null ? "-" : money(part.price)}</dd>
-      </dl>
-
-      {part.supply_risk.level !== "none" && (
-        <ul className="ws-issues">
-          {part.supply_risk.reasons.map((r) => (
-            <li
-              key={r}
-              className={
-                part.supply_risk.level === "high" ? "is-error" : undefined
-              }
-            >
-              {r}
-            </li>
+        <p className="pp-mpn mono">{part.mpn}</p>
+        <p className="pp-blurb">{partBlurb(part)}</p>
+        <dl className="pp-specs is-text">
+          {[
+            ["Manufacturer", part.manufacturer || "-"],
+            ["Category", CATEGORY_LABEL[part.category] ?? part.category],
+            ["Package", part.package_type || "-"],
+            ["Lifecycle", part.lifecycle_status],
+            ["Stock", part.stock === null ? "-" : part.stock.toLocaleString()],
+            ["Price", part.price === null ? "-" : money(part.price)],
+          ].map(([k, v]) => (
+            <div key={k} className="pp-spec">
+              <dt>{k}</dt>
+              <dd className={k === "Lifecycle" ? "cap" : undefined}>{v}</dd>
+            </div>
           ))}
-        </ul>
-      )}
+        </dl>
+        {part.supply_risk.level !== "none" && (
+          <p className="pp-risk">Supply risk: {part.supply_risk.reasons.join(", ")}.</p>
+        )}
+      </section>
 
-      {part.description && <p>{part.description}</p>}
-
-      <h3>Specs</h3>
-      {specs.length === 0 ? (
-        <p className="ws-muted">No specs recorded.</p>
-      ) : (
-        <table className="ws-table lib-specs">
-          <tbody>
+      <section className="pp-section" aria-labelledby="lib-specs">
+        <div className="pp-bar">
+          <h2 id="lib-specs">Specifications</h2>
+        </div>
+        {specs.length === 0 ? (
+          <p className="ws-muted">No specifications yet</p>
+        ) : (
+          <dl className="pp-specs">
             {specs.map(([k, s]) => (
-              <tr
-                key={k}
-                className={
-                  s.status === "failed"
-                    ? "is-error"
-                    : s.status === "ambiguous"
-                      ? "is-warning"
-                      : undefined
-                }
-              >
-                <th scope="row">{specLabel(k)}</th>
-                <td>
-                  {formatSpec(s)}
-                  {s.raw && s.raw !== formatSpec(s) && (
-                    <code title="As the datasheet or distributor wrote it">
-                      from "{s.raw}"
-                    </code>
-                  )}
-                  {s.note && <small className="lib-note">{s.note}</small>}
-                </td>
-              </tr>
+              <div key={k} className={`pp-spec${s.status === "failed" ? " is-bad" : ""}`}>
+                <dt>{specLabel(k)}</dt>
+                {/* The datasheet's own wording stays one hover away for anyone checking the parse. */}
+                <dd title={s.raw ? `Datasheet: ${s.raw}` : undefined}>{readableSpec(s) || "Unknown"}</dd>
+              </div>
             ))}
-          </tbody>
-        </table>
-      )}
+          </dl>
+        )}
+      </section>
 
       {part.datasheet_url && (
         <a href={part.datasheet_url} target="_blank" rel="noreferrer">
@@ -625,10 +610,6 @@ function PartForm() {
           Back to the library
         </Link>
       </div>
-      <p className="ws-muted">
-        For parts the distributor does not list: a 3D-printed bracket, a custom
-        PCB, a module from a local shop.
-      </p>
 
       <form className="ws-form lib-form" onSubmit={submit}>
         <fieldset>
@@ -709,10 +690,7 @@ function PartForm() {
         <fieldset>
           <legend>Specs</legend>
           <p className="ws-muted">
-            Type values the way the datasheet writes them, like{" "}
-            <code>3.3V</code>, <code>100mA</code> or <code>-40°C</code>. Empty
-            fields are skipped.
-            {cid && " A saved spec can be changed here but not cleared."}
+            As written, like <code>3.3V</code>
           </p>
           <div className="lib-grid">
             {attrs.map((a) => (

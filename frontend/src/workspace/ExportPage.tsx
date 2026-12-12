@@ -37,20 +37,21 @@ export function ExportPage() {
 
   return (
     <section className="ws-page">
-      <h1>Export</h1>
-      <p className="ws-muted">Download the parts list of {project.name}.</p>
+      <div className="ws-pagehead">
+        <h1>Export</h1>
+      </div>
       <div className="ex-cards">
         <div className="ex-card">
           <strong>PDF</strong>
-          <span className="ws-muted">A tidy document: project name, owner and contributors, then every part with its specifications. No prices.</span>
+          <span className="ws-muted">Parts and specs without price</span>
           <button type="button" className="btn btn-primary ws-sm" disabled={!!busy} onClick={() => run('pdf')}>
             {busy === 'pdf' ? 'Preparing...' : 'Download PDF'}
           </button>
         </div>
         <div className="ex-card">
           <strong>CSV</strong>
-          <span className="ws-muted">A spreadsheet for suppliers, with quantities, prices and specs.</span>
-          <button type="button" className="btn ws-sm" disabled={!!busy} onClick={() => run('csv')}>
+          <span className="ws-muted">Spreadsheet with quantities and prices</span>
+          <button type="button" className="btn btn-primary ws-sm" disabled={!!busy} onClick={() => run('csv')}>
             {busy === 'csv' ? 'Preparing...' : 'Download CSV'}
           </button>
         </div>
