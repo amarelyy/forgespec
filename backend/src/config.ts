@@ -2,6 +2,9 @@ import 'dotenv/config';
 
 const env = process.env;
 
+/** GITHUB_REDIRECT_URL is accepted too, since the two names are easy to mix up. */
+const githubRedirect = env.GITHUB_REDIRECT_URI || env.GITHUB_REDIRECT_URL;
+
 export interface Config {
   env: string;
   port: number;
@@ -60,8 +63,8 @@ export function loadConfig(overrides: Partial<Config> = {}): Config {
         ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET, redirectUri: env.GOOGLE_REDIRECT_URI }
         : undefined,
     github:
-      env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET && env.GITHUB_REDIRECT_URI
-        ? { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET, redirectUri: env.GITHUB_REDIRECT_URI }
+      env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET && githubRedirect
+        ? { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET, redirectUri: githubRedirect }
         : undefined,
     ...overrides,
   };
