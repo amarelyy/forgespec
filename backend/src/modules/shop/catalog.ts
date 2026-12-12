@@ -120,7 +120,7 @@ export const KITS: Kit[] = [
   {
     id: 'mini-drone',
     name: 'Mini drone',
-    tagline: 'A 3-inch FPV quad you build and tune yourself',
+    tagline: 'A 3-inch FPV quadcopter kit for self-assembly.',
     description: 'Everything for a 3-inch quadcopter: frame, flight controller, ESC, four motors, props, battery, radio and FPV camera. Start from the ForgeSpec hand-built electronics or from market parts, then swap anything.',
     tags: ['Drone', 'FPV', '3-inch'],
     slots: [
@@ -158,7 +158,7 @@ export const KITS: Kit[] = [
   {
     id: 'line-follower',
     name: 'Line follower robot',
-    tagline: 'A two-wheel robot that tracks lines, colours or the whole room',
+    tagline: 'A two-wheel robot for line and colour tracking.',
     description: 'Chassis, controller, line sensor, motor driver, motors, wheels and battery. Pick classic IR line tracking, a colour sensor for coloured tracks, or a 360° LiDAR for mapping and obstacle avoidance.',
     tags: ['Robot', 'Education', 'Competition'],
     slots: [
@@ -196,7 +196,7 @@ export const KITS: Kit[] = [
   {
     id: 'weather-station',
     name: 'Weather station',
-    tagline: 'Measure your own weather, on mains or off-grid on solar',
+    tagline: 'A weather station powered by mains or solar.',
     description: 'A connected weather station: controller, climate sensors, optional rain, wind and air-quality sensors, a display and power. Run it from a wall plug or leave it outside on solar.',
     tags: ['IoT', 'Solar', 'Outdoor'],
     slots: [
@@ -236,6 +236,12 @@ export const KITS: Kit[] = [
 ];
 
 export const partById = new Map(PARTS.map((x) => [x.id, x]));
+
+/** Kits are on sale: the shop front shows a normal price this much higher, crossed out. What is charged never changes. */
+export const DISCOUNT = 0.15;
+
+/** The crossed-out "normal" price for a sale price, rounded to the nearest thousand rupiah. */
+export const listPrice = (price: number) => Math.round(price / (1 - DISCOUNT) / 1000) * 1000;
 
 /** The lowest price a kit can be bought at with one of its packages, for the shop front. */
 export function fromPrice(kit: Kit): number {
