@@ -91,6 +91,9 @@ function useAutoScroll(listRef: RefObject<HTMLElement | null>, rootRef: RefObjec
   }, [listRef, rootRef, enabled]);
 }
 
+/** Only the main categories as chips; searching finds everything else. */
+const CHIPS = CATEGORIES.filter((c) => ['All', 'Microcontrollers', 'Power', 'Sensors'].includes(c));
+
 export function PartDrawer({ inputRef, search, signedIn, onNeedLogin, request }: Props) {
   const [query, setQuery] = useState('');
   const [cat, setCat] = useState('All');
@@ -123,7 +126,7 @@ export function PartDrawer({ inputRef, search, signedIn, onNeedLogin, request }:
           id="part-search"
           ref={inputRef}
           type="search"
-          placeholder="Search part number, e.g. LM7805"
+          placeholder="Search part number"
           autoComplete="off"
           spellCheck={false}
           aria-controls="plist"
@@ -136,7 +139,7 @@ export function PartDrawer({ inputRef, search, signedIn, onNeedLogin, request }:
       </label>
 
       <div className="chips" aria-label="Filter by category">
-        {CATEGORIES.map((c) => (
+        {CHIPS.map((c) => (
           <button key={c} type="button" aria-pressed={cat === c} onClick={() => setCat(c)}>
             {c}
           </button>

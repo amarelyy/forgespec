@@ -1,5 +1,10 @@
-/* Layout: calm grey page, white panels, square edges, condensed uppercase headings.
-   Hero (what you can do + 3D board) → walkthrough → Component Library → footer (site map, contact, ways in) */
+/* Layout: calm grey page, white panels, square edges.
+   Landing (.site): Unbounded headings, GitHub-like header and buttons, readable body text.
+   Hero (touring 3D board, headline, email sign-up) → workspace demo → Component Library → footer (site map, contact, ways in) */
+@font-face{font-family:"Unbounded";src:url("/fonts/Unbounded.woff2") format("woff2");font-weight:400 800;font-style:normal;font-display:swap}
+:root{--font-head:"Unbounded",ui-sans-serif,system-ui,sans-serif; --frame:#d0d5dc; --grid-dot:rgb(31 41 55 / .13); --fail:#dc2626}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--frame:#36404e; --grid-dot:rgb(226 232 240 / .08)}}
+:root[data-theme="dark"]{--frame:#36404e; --grid-dot:rgb(226 232 240 / .08)}
 :root{
   --bg:#f3f4f6; --bg-2:#e5e7eb; --surface:#ffffff; --sunk:#f9fafb;
   --ink:#1f2937; --text:#4b5563; --line:#dde1e6;
@@ -202,16 +207,11 @@ button{font-family:inherit}
 .lib-section-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,480px);gap:32px 72px;align-items:center}
 .lib-section .sec-head{margin-bottom:0}
 @media (max-width:920px){.lib-section-grid{grid-template-columns:1fr}.lib-section .drawer{max-width:none}}
-/* Section links (#tour, #library) stop below the sticky 64px header instead of under it. */
+/* Section links (#demo, #library) stop below the sticky 64px header instead of under it. */
 main section[id]{scroll-margin-top:72px}
 
-/* Board: drag to turn (vertical swipes still scroll on phones), plus a one-line hint under it. */
+/* Board: drag to turn it yourself (vertical swipes still scroll on phones). */
 .hb-canvas{touch-action:pan-y;cursor:grab}
-.hb-hint{position:absolute;left:50%;bottom:8px;translate:-50% 0;z-index:1;pointer-events:none;white-space:nowrap;font:600 .74rem var(--font-display);font-stretch:86%;letter-spacing:.08em;text-transform:uppercase;color:var(--text);
-  padding:4px 0;opacity:0;transition:opacity .4s}
-.hero-stage.is-ready .hb-hint{opacity:1;transition-delay:3.4s}
-.hero-stage.has-turned .hb-hint{opacity:0;transition-delay:0s}
-@media (max-width:420px){.hb-hint{font-size:.72rem;white-space:normal;text-align:center;width:max-content;max-width:calc(100% - 24px)}}
 /* Error pop-ups (the BME280 and the 5 V mistake wire) get a red square before the name. */
 .hb-tip.is-error strong::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;background:var(--err);vertical-align:1px}
 
@@ -363,170 +363,183 @@ main section[id]{scroll-margin-top:72px}
   .ft-acts .btn{flex:1 1 100%}
 }
 
-/* ---------- hero: the list turns like a wheel; the active item sits in the middle, the rest fade back ---------- */
-.hero{position:relative;overflow-x:clip;display:flex;flex-direction:column;min-height:calc(100svh - 64px)}
-.hero>.wrap{width:100%}
-.hero-grid{flex:1;display:grid;grid-template-columns:minmax(0,420px) minmax(0,1fr);gap:48px;align-items:center}
-.hero-stage{position:relative;align-self:stretch;min-height:clamp(420px,68svh,720px);margin-right:min(0px,max(-48px,calc((1160px - 100vw) / 2 - 16px)))}
-.wheel{position:relative;height:31rem;
-  -webkit-mask-image:linear-gradient(transparent,#000 20%,#000 74%,transparent);mask-image:linear-gradient(transparent,#000 20%,#000 74%,transparent)}
-.wheel-list{list-style:none;margin:0;padding:0}
-.wi{position:absolute;left:0;right:0;top:0;transform:translateY(var(--y)) scale(var(--s));transform-origin:0 0;opacity:var(--o);
-  transition:transform 1s cubic-bezier(.22,1,.36,1),opacity .7s ease}
-.wi.is-jump{transition:none;animation:wi-in .6s ease .6s both}
-@keyframes wi-in{from{opacity:0}}
-.wi-name{display:block;padding:0;border:0;background:none;text-align:left;cursor:pointer;
-  font:600 3.4rem/1.05 var(--font-tech);letter-spacing:-.01em;color:var(--ink)}
-.wi-name:focus-visible{outline-offset:6px}
-/* hovering a name makes it pop forward a little */
-.wi-name{transform-origin:0 50%;transition:transform .28s cubic-bezier(.34,1.56,.64,1)}
-.wi:hover{opacity:1}
-.wi-name:hover,.wi-name:focus-visible{transform:translateX(8px) scale(1.07)}
-.wi-more{display:grid;grid-template-rows:0fr;transition:grid-template-rows .8s cubic-bezier(.22,1,.36,1)}
-.wi.is-on .wi-more{grid-template-rows:1fr}
-.wi-inner{min-height:0;overflow:hidden}
-.wi-desc{max-width:32ch;margin:14px 0 0;font-size:1.05rem;opacity:0;transform:translateY(8px);transition:opacity .4s ease,transform .7s cubic-bezier(.22,1,.36,1)}
-.wi.is-on .wi-desc{opacity:1;transform:none;transition-delay:.25s}
-.wi-proof{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:14px 0 4px;font:500 .9rem/1.4 var(--font-mono);font-variant-numeric:tabular-nums;color:var(--ink)}
-.wi-seg{opacity:0;transform:translateY(8px)}
-.wi-seg.is-arrow{color:var(--text)}
-.wi.is-on .wi-seg{animation:wi-seg .55s cubic-bezier(.22,1,.36,1) forwards;animation-delay:calc(var(--i) * 240ms + 500ms)}
-@keyframes wi-seg{to{opacity:1;transform:none}}
-.wi.is-bad .wi-proof{color:var(--err-text)}
-.wi.is-bad .wi-seg:first-child::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;background:var(--err);vertical-align:1px}
-@media (prefers-reduced-motion:reduce){
-  .wi,.wi-more,.wi-desc,.wi-name{transition:none}
-  .wi-seg,.wi.is-on .wi-seg{animation:none;opacity:1;transform:none}
+/* ---------- landing page (.site): Unbounded headings, GitHub-like controls; the workspace keeps its own look ---------- */
+/* One blue on the landing page: the logo chip's #2563eb. Tints are mixed from it; hover darkens it rather than
+   switching to another blue. */
+.site{--font-display:var(--font-head);--font-tech:var(--font-head);--display-stretch:100%;--radius:6px;font-synthesis:none;
+  --accent:#2563eb;--accent-hover:#2563eb;--accent-text:#2563eb;--accent-soft:color-mix(in srgb,#2563eb 10%,var(--surface))}
+.site .btn-primary:hover,.site .btn--primary:hover:not(:disabled){filter:brightness(.9)}
+/* On the dark page that blue is too dark for small text, so links there are light with a blue underline. */
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .site .link-btn{color:var(--ink);text-decoration:underline 2px #2563eb;text-underline-offset:4px}}
+:root[data-theme="dark"] .site .link-btn{color:var(--ink);text-decoration:underline 2px #2563eb;text-underline-offset:4px}
+.site .hb-tip em{color:inherit;opacity:.75}
+.site h1,.site h2,.site h3{font-family:var(--font-head);font-weight:600;letter-spacing:-.025em;line-height:1.15;text-transform:none}
+.site h2{font-size:clamp(1.75rem,3.4vw,2.75rem)}
+.site h3{font-size:1.15rem}
+.site .btn{font:600 .95rem/1.2 var(--font-body);letter-spacing:0;text-transform:none;border-radius:var(--radius);padding:11px 18px}
+.site .btn-outline{border-color:var(--frame)}
+.site .btn-outline:hover{background:transparent;border-color:var(--ink);color:var(--ink)}
+.site .dialog{border-radius:12px;overflow:hidden}
+.site .dialog__tabs [role="tab"]{font:600 .95rem var(--font-body);letter-spacing:0;text-transform:none}
+.site .field input{border-radius:var(--radius)}
+.site .hb-tip{border-radius:8px}
+.site .hb-tip strong{font:600 .9rem var(--font-body);letter-spacing:0;text-transform:none}
+.site .sn-preview strong,.site .ft-preview strong{font:700 1.15rem/1.25 var(--font-head);letter-spacing:-.02em;text-transform:none}
+.site .hs-all{font:600 .85rem var(--font-body);letter-spacing:0;text-transform:none}
+.site ::selection{background:var(--accent);color:#fff}
+.logo-mark{display:block}
+.tag{display:inline-block;font:600 .75rem/1 var(--font-body);padding:4px 8px;border-radius:999px;white-space:nowrap}
+
+/* Header, GitHub-style: logo, menus with a chevron, a wide search, then Sign in as text and Sign up as an outlined button. */
+/* Full width like GitHub's header: the logo and menus hug the left edge, search and account the right. */
+.site .nav .wrap{max-width:none;padding-inline:max(16px,min(32px,2.5vw));grid-template-columns:auto auto minmax(0,1fr);gap:20px}
+.site .logo{text-decoration:none}
+/* Wordmark: the chip's body is as tall as the capitals (Unbounded's are .75em), so the svg is 1.2em with legs outside. */
+.wordmark{display:inline-flex;align-items:baseline;font:800 1.375rem/1 var(--font-head);letter-spacing:-.03em;color:var(--ink);white-space:nowrap}
+.wm-chip{position:relative;top:.225em;width:1.2em;height:1.2em;margin:0 -.04em 0 -.02em;flex:none}
+.wm-spec{color:#2563eb}
+.ft-bottom .wordmark{font-size:1.125rem}
+.site .sn-bar{gap:2px}
+.site .sn-top{display:flex;align-items:center;gap:4px;align-self:center;height:36px;padding:0 10px;border-radius:var(--radius);font:500 1rem var(--font-body);letter-spacing:0;text-transform:none;color:var(--ink)}
+.site .sn-top::after{display:none}
+.site .sn-top:hover,.site .sn-top[aria-expanded="true"]{background:var(--sunk)}
+.sn-chev{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;transform:rotate(90deg);opacity:.7;transition:transform .2s ease}
+.sn-top[aria-expanded="true"] .sn-chev{transform:rotate(-90deg)}
+.site .nav-end{justify-self:stretch;justify-content:flex-end;gap:12px}
+.site .hs{flex:0 1 320px;min-width:0;justify-content:flex-end}
+.site .hs-field{width:100%;height:36px;border-radius:var(--radius);border-color:var(--frame);background:var(--surface)}
+.site .hs-field kbd{border:1px solid var(--frame);border-radius:4px;padding:1px 6px;line-height:1.3}
+.site .hs-toggle{border-radius:var(--radius)}
+.site .hs-panel{border-radius:10px}
+.nav-signin{flex:none;padding:6px 4px;border:0;background:none;font:500 1rem var(--font-body);color:var(--ink);cursor:pointer;white-space:nowrap}
+.nav-signin:hover{color:var(--accent-text)}
+.site .nav-cta{margin-left:0;gap:14px}
+.site .nav-cta .btn{height:36px;padding:0 14px;font-size:.95rem;white-space:nowrap;flex:none}
+.site .umenu-btn{border-radius:var(--radius)}
+.site a.sn-top{text-decoration:none}
+/* The open menu lines up with the full-width header instead of the narrower page column. */
+.site .sn-grid{max-width:none;padding-inline:max(16px,min(32px,2.5vw))}
+/* Phones: the tab row scrolls sideways; a fade on the right edge shows there is more. */
+@media (max-width:600px){.site .site-nav{-webkit-mask-image:linear-gradient(90deg,#000 85%,transparent);mask-image:linear-gradient(90deg,#000 85%,transparent)}}
+@media (max-width:1240px){.site .sn-top{padding:0 7px;font-size:.95rem}}
+/* Five tabs need room: below 1100 px they move to their own row under the logo and scroll sideways if they must. */
+@media (max-width:1100px){
+  .site .nav .wrap{grid-template-columns:auto minmax(0,1fr);height:auto;row-gap:0;padding-top:8px}
+  .site .nav-end{grid-row:1;grid-column:2;justify-self:end}
+  .site .site-nav{grid-row:2;grid-column:1/-1;height:44px;overflow-x:auto;scrollbar-width:none}
+  .site .sn-bar{gap:0}
+  .site .sn-grid{grid-template-columns:1fr;gap:20px;padding-block:20px 24px;max-height:calc(100vh - 120px);overflow-y:auto}
+  .site .sn-preview{display:none}
+  .site .sn-desc{display:block;font-size:.8rem;color:var(--text);line-height:1.4;margin-top:2px}
 }
-@media (max-width:920px){
-  .hero{min-height:0;padding-bottom:16px}
-  .hero-grid{grid-template-columns:1fr;gap:0}
-  .hero-stage{order:-1;min-height:320px;margin-inline:-16px}
-  .wheel{height:26rem}
-  .wi-name{font-size:2.8rem}
+@media (max-width:420px){.site .wordmark{font-size:1.1rem}.site .nav-cta{gap:10px}.site .nav-cta .btn{padding:0 10px}}
+
+/* ---------- hero: the board on top, the headline across the page, the email sign-up as wide as the board ---------- */
+.hero{position:relative;overflow-x:clip;padding-block:4px 24px}
+/* Perfboard behind the board: a grid of holes around it, fading out before the headline. */
+.hero::before{content:"";position:absolute;inset:0;pointer-events:none;background-image:radial-gradient(var(--grid-dot) 1.4px,transparent 1.9px);background-size:24px 24px;background-position:12px 12px;
+  -webkit-mask-image:radial-gradient(ellipse 46% 44% at 50% 30%,#000 30%,transparent 78%);mask-image:radial-gradient(ellipse 46% 44% at 50% 30%,#000 30%,transparent 78%)}
+.hero-board{--stage-h:clamp(280px,calc(100svh - 64px - 23rem),560px);position:relative;max-width:1440px;margin:28px auto 0;padding-inline:max(16px,2.5vw)}
+.hero-stage{position:relative;z-index:1;height:var(--stage-h)}
+/* Wide screens: the board sits a little higher than the headline grid's centre line. */
+@media (min-width:761px){.hero-stage{transform:translateY(calc(var(--stage-h) * -.05))}}
+.hero-text{position:relative;display:flex;flex-direction:column;align-items:center;padding-inline:max(16px,3vw);text-align:center}
+/* The headline's words sit around the still, centred board: "Catch" and "incompatibilities" close to its top
+   corners, "between" and "electrical" out at the page edges, "components" centred under it. Words are on top of the
+   board's layer. The three lines are evenly spaced. */
+.hero-title{position:absolute;inset:0 max(24px,4vw);z-index:2;display:grid;margin:0;pointer-events:none;
+  grid-template-columns:minmax(0,1fr) calc(var(--stage-h) * .935) minmax(0,1fr);grid-template-rows:repeat(3,auto);align-content:start;
+  padding-top:calc(var(--stage-h) * var(--ht-top) - .525em);row-gap:calc(var(--stage-h) * var(--ht-step) - 1.05em);column-gap:0;align-items:center;
+  --ht-top:.335;--ht-step:.275;
+  /* "incompatibilities" makes the right side heavier, so the whole group (and the board, in boardMotion.ts) sits a
+     little left of centre: 1.95 board units, which is .19 x the stage height at this camera distance. */
+  transform:translateX(calc(var(--stage-h) * -.19));
+  font-size:clamp(1.5rem,3.1vw,3.5rem)!important;font-weight:400!important;line-height:1.05!important;letter-spacing:-.03em!important;white-space:nowrap}
+.ht-l{grid-column:1;justify-self:end;margin-right:20px}
+.ht-r{grid-column:3;justify-self:start;margin-left:20px}
+.ht-l:nth-child(1),.ht-r:nth-child(2){grid-row:1}
+.ht-l:nth-child(3),.ht-r:nth-child(4){grid-row:2}
+/* The middle line spreads outwards: "between" in the middle of the left side, "electrical" out at the right edge. */
+.ht-l:nth-child(3){justify-self:center;margin:0}
+.ht-r:nth-child(4){justify-self:end;margin:0}
+.ht-c{grid-column:1/-1;grid-row:3;justify-self:center}
+/* The headline is in Bricolage Grotesque at regular weight; "incompatibilities" is set apart by blue and a slant
+   (the face has no italic, so the browser slants it). */
+.hero-title>span{font-family:"Bricolage Grotesque",ui-sans-serif,system-ui,sans-serif;font-weight:400;letter-spacing:-.015em}
+.hero-title>.hl-ok{font-style:italic;font-synthesis:style}
+.hl-ok{color:var(--accent-text)}
+.join{display:flex;width:100%;max-width:460px;margin-top:4px}
+.join-input{flex:1;min-width:0;height:52px;padding:0 16px;border:1px solid var(--frame);border-right:0;border-radius:var(--radius) 0 0 var(--radius);background:var(--surface);color:var(--ink);font:inherit;font-size:1rem;outline:none}
+.join-input::placeholder{color:var(--text)}
+.join-input:focus{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.site .join-btn{height:52px;flex:none;padding:0 22px;border-radius:0 var(--radius) var(--radius) 0;font-size:1rem}
+.join-alt{margin-top:14px;font-size:.95rem}
+.join-alt .link-btn{font-size:.95rem}
+/* On small screens the board would hide the whole headline, so there it sits under the board instead. */
+@media (max-width:760px){.hero-board{--stage-h:230px;margin-top:0}.join{margin-top:20px}.hero-title{position:static;display:block;transform:none;padding-top:0;margin:8px 16px 0;text-align:center;white-space:normal;text-wrap:balance}.hero-title>span{display:inline;margin:0}}
+@media (max-width:560px){
+  .hero-stage{height:var(--stage-h)}
+  .join{flex-direction:column;gap:8px}
+  .join-input{flex:none;border-right:1px solid var(--frame);border-radius:var(--radius)}
+  .site .join-btn{border-radius:var(--radius)}
 }
 
-/* ---------- walkthrough: a map. One road, five stops, a drawing at each, alternating above and below ---------- */
-:root{--map-road:#ffffff; --map-case:#d3d9e0}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--map-road:#262e39; --map-case:#171d25}}
-:root[data-theme="dark"]{--map-road:#262e39; --map-case:#171d25}
-
-#tour h2{text-align:center}
-.jm{position:relative;aspect-ratio:1128/500;margin-top:8px}
-.jm-map{position:absolute;inset:0;width:100%;height:100%;overflow:visible;
-  -webkit-mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent);mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
-.jm-road-case{fill:none;stroke:var(--map-case);stroke-width:30;stroke-linejoin:miter}
-.jm-road{fill:none;stroke:var(--map-road);stroke-width:24;stroke-linejoin:miter}
-/* the planned route ahead is dotted; the part already driven is solid */
-.jm-plan{fill:none;stroke:var(--accent);stroke-width:5;stroke-linecap:round;stroke-dasharray:1 10;opacity:.55}
-.jm-prog{fill:none;stroke:var(--accent);stroke-width:7;stroke-linejoin:miter}
-.jm-fail{fill:none;stroke:var(--err);stroke-width:7;stroke-linejoin:miter;opacity:0;transition:opacity .5s ease}
-.jm.is-fail .jm-fail{opacity:1}
-.jm-car path{fill:var(--accent);stroke:var(--map-road);stroke-width:2.5;stroke-linejoin:round}
-
-.jm-stops{list-style:none;margin:0;padding:0}
-.jm-stop{position:absolute;left:var(--x);top:var(--y);width:0;height:0;opacity:.42;transition:opacity .6s ease}
-.jm-stop.is-on,.jm.is-static .jm-stop{opacity:1}
-/* pin: a square head with the step number, pointing down onto the road; the name sits beside it like a map label */
-.jm-pin{position:absolute;left:-15px;bottom:9px;display:flex;align-items:center;gap:10px;padding:0;border:0;background:none;cursor:pointer;white-space:nowrap}
-.jm-num{position:relative;display:grid;place-items:center;width:30px;height:30px;background:var(--ink);color:var(--bg);
-  font:700 1rem/1 var(--font-tech);transition:background .3s ease,transform .5s cubic-bezier(.22,1,.36,1)}
-.jm-num::after{content:"";position:absolute;left:50%;top:100%;translate:-50% 0;border:6px solid transparent;border-bottom:0;border-top:9px solid var(--ink);transition:border-color .3s ease}
-.jm-name{font:600 .9rem var(--font-tech);letter-spacing:.06em;text-transform:uppercase;color:var(--ink);
-  text-shadow:0 0 3px var(--bg),0 0 3px var(--bg),0 0 6px var(--bg),0 0 6px var(--bg)}
-.jm-stop.is-on .jm-num{background:var(--accent);color:#fff;transform:translateY(-6px) scale(1.12)}
-.jm-stop.is-on .jm-num::after{border-top-color:var(--accent)}
-.jm-stop.is-label-left .jm-pin{left:auto;right:-15px;flex-direction:row-reverse}
-.jm-pin:focus-visible{outline:none}
-.jm-pin:focus-visible .jm-num{outline:2px solid var(--accent);outline-offset:3px}
-.jm-art{position:absolute;left:0;width:clamp(140px,17.5vw,200px);margin:0;translate:-50% 0;pointer-events:none}
-.jm-stop.is-up .jm-art{bottom:62px}
-.jm-stop.is-down .jm-art{top:58px}
-/* stops below the road hang their pin under it, pointing up, so the label sits on open ground */
-.jm-stop.is-down .jm-pin{bottom:auto;top:24px}
-.jm-stop.is-down .jm-num::after{top:auto;bottom:100%;border-top:0;border-bottom:9px solid var(--ink)}
-.jm-stop.is-down.is-on .jm-num::after{border-bottom-color:var(--accent)}
-.jm-stop.is-down.is-on .jm-num{transform:translateY(6px) scale(1.12)}
-
-/* the drawings */
-.ja{display:block;width:100%;height:auto;overflow:visible}
-.ja-ln{fill:none;stroke:var(--ink);stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
-.ja-paper{fill:var(--bg)}
-.ja-val{font:500 13px var(--font-mono);fill:var(--ink)}
-.ja-val.is-em{fill:var(--accent-text)}
-.ja-hatch{stroke:var(--ink);stroke-width:1;opacity:.5}
-.ja-road{stroke-dasharray:4 6}
-/* 1 search */
-.ja-tgt{fill:var(--accent);stroke:var(--accent)}
-.ja-lens{stroke:var(--accent)}
-.is-play .ja-belt{animation:ja-belt 1.8s cubic-bezier(.22,1,.36,1) both .2s}
-@keyframes ja-belt{from{transform:translateX(114px)}}
-.is-play .ja-tgt{animation:ja-tgt .3s ease both 2s}
-@keyframes ja-tgt{from{fill:var(--bg);stroke:var(--ink)}}
-.is-play .ja-lens{animation:ja-lens .3s ease both 2s}
-@keyframes ja-lens{from{stroke:var(--ink)}}
-.is-play .ja-found{animation:ja-show .4s ease both 2.1s}
-@keyframes ja-show{from{opacity:0}}
-/* 2 specs arrive */
-.ja-lid{transform-box:fill-box;transform-origin:0 100%;transform:rotate(-38deg)}
-.is-play .ja-parcel{animation:ja-drive 1.5s cubic-bezier(.65,0,.35,1) both .3s}
-@keyframes ja-drive{from{transform:translateX(-74px)}}
-.is-play .ja-lid{animation:ja-lid .5s cubic-bezier(.22,1,.36,1) both 1.9s}
-@keyframes ja-lid{from{transform:rotate(0)}}
-.is-play .ja-out1{animation:ja-pop .5s cubic-bezier(.22,1,.36,1) both 2.2s}
-.is-play .ja-out2{animation:ja-pop .5s cubic-bezier(.22,1,.36,1) both 2.45s}
-@keyframes ja-pop{from{opacity:0;transform:translateY(10px)}}
-/* 3 the check fails */
-.ja-needle .ja-ln{stroke:var(--err)}
-.ja-needle .ja-val{fill:var(--err-text)}
-.ja-cross{fill:none;stroke:var(--err);stroke-width:2.4}
-.is-play .ja-needle{animation:ja-needle 1.4s cubic-bezier(.22,1,.36,1) both .3s}
-@keyframes ja-needle{from{transform:translateX(-129px)}}
-.is-play .ja-needle .ja-ln{animation:ja-red .3s both 1.5s}
-@keyframes ja-red{from{stroke:var(--ink)}}
-.is-play .ja-needle .ja-val{animation:ja-redt .3s both 1.5s}
-@keyframes ja-redt{from{fill:var(--ink)}}
-.is-play .ja-cross{animation:ja-show .3s both 1.7s}
-/* 4 fix it */
-.ja-flow{fill:none;stroke:var(--accent);stroke-width:2.4;stroke-dasharray:200;stroke-dashoffset:0}
-.ja-ok{fill:var(--ok);stroke:var(--ok)}
-.ja-check{fill:none;stroke:#fff;stroke-width:2.2;stroke-dasharray:24}
-.is-play .ja-reg{animation:ja-drop .6s cubic-bezier(.22,1,.36,1) both .2s}
-@keyframes ja-drop{from{opacity:0;transform:translateY(-30px)}}
-.is-play .ja-flow{animation:ja-flow 1.4s ease-in-out both .9s}
-@keyframes ja-flow{from{stroke-dashoffset:200}}
-.is-play .ja-ok{animation:ja-okfill .3s both 2.3s}
-@keyframes ja-okfill{from{fill:var(--bg);stroke:var(--ink)}}
-.is-play .ja-check{animation:ja-draw .4s ease-out both 2.5s}
-@keyframes ja-draw{from{stroke-dashoffset:24}}
-/* 5 save a version */
-.ja-v15{fill:var(--accent);stroke:var(--accent);stroke-width:1.6;stroke-linejoin:round}
-.is-play .ja-v15{animation:ja-drop .7s cubic-bezier(.22,1,.36,1) both .4s}
-.is-play .ja-saved{animation:ja-show .4s both 1s}
-@media (prefers-reduced-motion:reduce){.jm-stop,.jm-num,.jm-fail{transition:none}}
-
-/* Phones: the road runs top to bottom, each stop below the last. */
+/* ---------- demo: the real workspace in one large window, playing like a product video ---------- */
+/* A rule across the page separates the hero from everything below it. */
+.demo{margin-top:72px;padding-top:72px;border-top:1px solid var(--line)}
+.demo-steps{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:0 auto 28px;padding:0 16px;list-style:none}
+.demo-steps li{display:flex;align-items:center;gap:8px;padding:6px 14px 6px 6px;border:1px solid var(--frame);border-radius:999px;font-size:.92rem;color:var(--text);background:var(--surface);transition:border-color .25s,color .25s,background-color .25s}
+.demo-steps span{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--sunk);font:600 .8rem var(--font-body);color:var(--ink);transition:inherit}
+.demo-steps li.is-on{border-color:var(--accent);color:var(--ink);background:var(--accent-soft)}
+.demo-steps li.is-on span{background:var(--accent);color:#fff}
+.demo-wrap{max-width:1272px;margin:0 auto;padding-inline:16px}
+.demo-window{overflow:hidden;border:1px solid var(--frame);border-radius:12px;background:var(--surface);box-shadow:0 2px 4px rgb(15 20 27 / .06),0 40px 80px -40px rgb(15 20 27 / .45)}
+.demo-chrome{display:flex;align-items:center;gap:7px;height:40px;padding:0 14px;border-bottom:1px solid var(--line);background:var(--sunk)}
+.demo-chrome i{width:11px;height:11px;border-radius:50%;background:var(--frame)}
+.demo-url{margin:0 auto;padding:3px 16px;border-radius:var(--radius);background:var(--surface);font:500 .78rem var(--font-mono);color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:60%}
+.demo-viewport{position:relative;overflow:hidden;background:var(--bg)}
+.demo-loading{aspect-ratio:1240/700}
+.demo-foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 16px;margin-top:14px;font-size:.88rem}
+/* The app inside is the real workspace at desktop size, scaled to fit. Its own fonts and buttons, not the landing page's. */
+.demo-app{position:absolute;left:0;top:0;width:1240px;height:700px;transform-origin:0 0;transition:opacity .5s ease;
+  --font-display:"Archivo",ui-sans-serif,system-ui,sans-serif;--display-stretch:74%;--font-tech:"Chakra Petch",ui-sans-serif,system-ui,sans-serif}
+.demo-app.is-ending{opacity:0;transition-delay:2.6s}
+.demo-app .ws{position:absolute;inset:0}
+.site .demo-app h2,.site .demo-app h3{font-family:var(--font-display);font-stretch:var(--display-stretch);text-transform:uppercase;letter-spacing:-.005em;line-height:1.2;font-weight:700}
+.site .demo-app h2{font-size:1.1rem}
+.site .demo-app h3{font-size:.95rem}
+.site .demo-app .btn{font:650 .84rem/1.2 var(--font-display);font-stretch:86%;letter-spacing:.07em;text-transform:uppercase;border-radius:0;padding:6px 12px}
+.demo-app .btn.is-down{transform:translateY(1px);filter:brightness(.92)}
+.demo-app .ws-part{transition:border-color .2s}
+.demo-backdrop{position:absolute;inset:0;z-index:40;display:grid;place-items:center;background:rgb(15 20 27 / .45);animation:sn-fade .2s ease-out}
+.demo-modal{position:static;display:block;width:480px;animation:umenu-in .18s ease-out}
+.demo-menu{position:absolute;z-index:45;margin:0;list-style:none}
+.demo-menu li{padding:8px 12px;border-radius:8px;font:600 .88rem var(--font-body);color:var(--ink)}
+.demo-menu li.is-hover{background:var(--accent-soft);color:var(--accent-text)}
+.demo-cursor{position:absolute;left:0;top:0;z-index:60;fill:#111827;stroke:#fff;stroke-width:1.4;stroke-linejoin:round;filter:drop-shadow(0 2px 3px rgb(0 0 0 / .3));transition:transform .7s cubic-bezier(.65,0,.35,1);pointer-events:none}
+.demo-cursor.is-down path{transform:scale(.86);transform-origin:4px 2px}
+/* The workspace's own phone layout is for the real app; inside the demo the screen always keeps its desktop layout. */
 @media (max-width:760px){
-  .jm{aspect-ratio:auto;margin-top:28px}
-  .jm-map{display:none}
-  .jm-stops{position:relative;display:grid;gap:36px;padding-left:46px}
-  .jm-stops::before{content:"";position:absolute;left:8px;top:6px;bottom:6px;width:14px;background:var(--map-road);border:3px solid var(--map-case)}
-  .jm-stop{position:relative;left:auto;top:auto;width:auto;height:auto;display:grid;gap:12px;justify-items:start}
-  .jm-pin,.jm-stop.is-label-left .jm-pin{position:relative;left:auto;right:auto;bottom:auto;flex-direction:row;margin-left:-46px}
-  .jm-num::after{display:none}
-  .jm-stop.is-down .jm-pin{top:auto}
-  .jm-stop.is-down.is-on .jm-num{transform:translateY(-6px) scale(1.12)}
-  .jm-art,.jm-stop.is-up .jm-art,.jm-stop.is-down .jm-art{position:relative;top:auto;bottom:auto;translate:none;width:200px}
+  .demo-app .ws{grid-template:"top top" 52px "side main" minmax(0,1fr) / 76px minmax(0,1fr)}
+  .demo-app .ws-top{flex-wrap:nowrap;padding:0 14px}
+  .demo-app .ws-brand{font-size:1.05rem}.demo-app .ws-username{display:inline}
+  .demo-app .ws-actions{order:0;width:auto;margin-left:auto}
+  .demo-app .ws-side{flex-direction:column;border-right:1px solid var(--line);border-top:0;padding:8px 6px;overflow-y:auto}
+  .demo-app .ws-nav{min-width:0}.demo-app .ws-nav.is-split{margin-top:auto}
+  .demo-app .ws-board{grid-template:"stage panel" minmax(0,1fr) "status status" 34px / minmax(0,1fr) 320px}
+  .demo-app .ws-panel,.demo-app .ws-panel:not(.is-part){border-left:1px solid var(--line);border-top:0;max-height:none}
+  .demo-foot{flex-direction:column}
 }
+@media (prefers-reduced-motion:reduce){.demo-app,.demo-cursor,.demo-steps li{transition:none}.demo-backdrop,.demo-modal{animation:none}}
 
 /* ---------- Component Library section: two equal halves ---------- */
 .lib-section-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:32px 64px}
-.lib-copy{display:flex;flex-direction:column;align-items:flex-start;gap:20px}
-.lib-copy p{max-width:40ch;font-size:1.08rem}
-.lib-try{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.lib-try span{margin-right:4px;font:650 .76rem var(--font-display);font-stretch:86%;letter-spacing:.08em;text-transform:uppercase}
-.lib-try button{padding:7px 11px;border:1px solid var(--line);background:var(--surface);font:600 .82rem var(--font-mono);color:var(--ink);cursor:pointer;transition:border-color .15s}
-.lib-try button:hover{border-color:var(--ink)}
+.lib-copy{display:grid;gap:20px;width:fit-content;max-width:100%}
+.lib-copy h2{width:max-content;max-width:100%}
+.lib-copy p{width:0;min-width:100%;font-size:1.08rem}
+.lib-copy .lib-acts{display:grid;grid-template-columns:1fr 1fr;width:0;min-width:100%;margin-top:8px}
+.lib-copy .lib-acts .btn{width:100%}
+@media (max-width:560px){.lib-copy .lib-acts{grid-template-columns:1fr}}
 .lib-section .plist{height:300px}
 @media (max-width:920px){.lib-section-grid{grid-template-columns:1fr}}
 

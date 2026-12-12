@@ -14,7 +14,7 @@
 
 .ws-top{grid-area:top;display:flex;align-items:center;gap:10px;padding:0 14px;background:var(--surface);border-bottom:1px solid var(--line);min-width:0}
 .ws-brand{display:flex;align-items:center;gap:8px;font:800 1.05rem var(--font-display);font-stretch:112%;color:var(--ink);text-decoration:none}
-.ws-brand svg{width:24px;height:24px}
+.ws-brand svg{width:32px;height:32px} /* the pixel logo stays crisp at whole multiples of 16 px */
 .ws-slash{color:var(--line);font-size:1.3rem}
 .ws-project{color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .ws-actions{margin-left:auto;display:flex;align-items:center;gap:10px}

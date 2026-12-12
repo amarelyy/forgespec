@@ -1,32 +1,56 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import type { BoardPick } from './boardMotion';
+import type { BoardController } from './boardMotion';
+
+interface Props {
+  /** Tour stop to focus (index into TOUR), or -1 for the whole board. */
+  step: number;
+  /** Stop the board turning. */
+  hold: boolean;
+  /** A part on the tour was clicked on the board. */
+  onPart: (id: string) => void;
+  /** The first frame is on screen (the tour waits for the intro to play). */
+  onReady?: () => void;
+}
 
 /**
  * The hero's 3D circuit board. three.js loads in its own chunk after the page is up, so the headline is never
- * waiting on it. Decorative (aria-hidden): every place it links to is also reachable from normal links.
+ * waiting on it. Decorative (aria-hidden): the tour box under it says the same things in text.
  */
-export const HeroBoard = memo(function HeroBoard({ onPick }: { onPick: (id: BoardPick) => void }) {
+export const HeroBoard = memo(function HeroBoard({ step, hold, onPart, onReady }: Props) {
   const ref = useRef<HTMLDivElement>(null);
-  const pick = useRef(onPick);
-  pick.current = onPick;
+  const board = useRef<BoardController | null>(null);
+  const latest = useRef({ step, hold, onPart, onReady });
+  latest.current = { step, hold, onPart, onReady };
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    if (typeof WebGLRenderingContext === 'undefined') return; // no WebGL (old browsers, tests): keep the fallback
+    if (typeof WebGLRenderingContext === 'undefined') return; // no WebGL (old browsers, tests): the tour box still works
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let cleanup = () => undefined as void;
     let cancelled = false;
     import('./boardMotion')
       .then(({ initHeroBoard }) => {
         if (cancelled || !ref.current) return;
-        cleanup = initHeroBoard(ref.current, { reduce, onPick: (id) => pick.current(id), onReady: () => setReady(true) });
+        board.current = initHeroBoard(ref.current, {
+          reduce,
+          onPart: (id) => latest.current.onPart(id),
+          onReady: () => {
+            setReady(true);
+            latest.current.onReady?.();
+          },
+        });
+        board.current?.show(latest.current.step);
+        board.current?.hold(latest.current.hold);
       })
       .catch(() => undefined);
     return () => {
       cancelled = true;
-      cleanup();
+      board.current?.destroy();
+      board.current = null;
     };
   }, []);
+
+  useEffect(() => board.current?.show(step), [step]);
+  useEffect(() => board.current?.hold(hold), [hold]);
 
   return <div ref={ref} className={`hero-stage${ready ? ' is-ready' : ''}`} aria-hidden="true" />;
 });

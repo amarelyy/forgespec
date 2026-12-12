@@ -9,6 +9,8 @@ interface Props {
   mode: AuthMode | null;
   /** Why the dialog opened, e.g. a guest tried to save a part. */
   reason?: string;
+  /** Email typed somewhere else first (the hero's sign-up field). */
+  initialEmail?: string;
   api: Pick<ForgeSpecApi, 'auth'>;
   onModeChange: (m: AuthMode) => void;
   onClose: () => void;
@@ -16,7 +18,7 @@ interface Props {
 }
 
 /** Native <dialog>: focus trapping, Escape and backdrop are handled by the browser. */
-export function AuthDialog({ mode, reason, api, onModeChange, onClose, onSuccess }: Props) {
+export function AuthDialog({ mode, reason, initialEmail, api, onModeChange, onClose, onSuccess }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
@@ -28,11 +30,20 @@ export function AuthDialog({ mode, reason, api, onModeChange, onClose, onSuccess
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (mode && !d.open) d.showModal();
+    if (mode && !d.open) {
+      d.showModal();
+      // Without this the browser focuses the first tab, which looks like the wrong one is selected.
+      d.querySelector<HTMLInputElement>(mode === 'register' ? '#auth-name' : '#auth-email')?.focus();
+    }
     if (!mode && d.open) d.close();
     setError(null);
     setFields({});
   }, [mode]);
+
+  // Coming from the hero's sign-up field: start with that email filled in.
+  useEffect(() => {
+    if (mode && initialEmail) setEmail(initialEmail);
+  }, [mode, initialEmail]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();

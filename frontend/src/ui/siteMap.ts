@@ -18,6 +18,8 @@ export interface SiteItem {
   soon?: boolean;
   /** Indented under the item above, e.g. Compare Versions under Version History. */
   child?: boolean;
+  /** Opens another site in a new tab (GitHub). */
+  href?: string;
 }
 export interface SiteGroup {
   label: string;
@@ -29,24 +31,21 @@ export interface SiteMenu {
   label: string;
   intro: string;
   groups: SiteGroup[];
+  /** A plain link instead of a menu, e.g. to a section of this page. */
+  link?: string;
 }
+
+const REPO = 'https://github.com/amarelyy/forgespec';
 
 /** `openWorkspace` goes to a workspace address; without it (tests, pages with no workspace) those entries stay "Soon". */
 export function siteMenus(onLibrary: () => void, openWorkspace?: (to: string) => void): SiteMenu[] {
   const ws = 'Sign in to open your projects.';
   return [
     {
-      id: 'dashboard',
-      label: 'Dashboard',
-      intro: 'Your projects, and everything inside each one.',
+      id: 'product',
+      label: 'Product',
+      intro: 'Everything inside a project: the parts list, its versions, and the checks that run on it.',
       groups: [
-        {
-          label: 'Projects',
-          items: [
-            { label: 'Your projects', desc: 'All your boards in one place. Each shows what it costs and whether it has a problem (the red light).', visual: 'projects', login: ws, soon: !openWorkspace, onClick: () => openWorkspace?.('/dashboard') },
-            { label: 'Create new project', desc: 'Start a new, empty board and begin adding parts to it, or start from one of your templates.', visual: 'create', login: 'Sign in to create a project.', soon: !openWorkspace, onClick: () => openWorkspace?.('/dashboard?new=1') },
-          ],
-        },
         {
           label: 'Project workspace',
           note: 'Opens from a project',
@@ -59,6 +58,20 @@ export function siteMenus(onLibrary: () => void, openWorkspace?: (to: string) =>
             { label: 'Export', desc: 'Turn the parts list into a CSV or PDF file, ready to send to a supplier.', visual: 'export', login: ws, soon: true },
           ],
         },
+      ],
+    },
+    {
+      id: 'dashboard',
+      label: 'Dashboard',
+      intro: 'All your projects, and a new one when you need it.',
+      groups: [
+        {
+          label: 'Projects',
+          items: [
+            { label: 'Your projects', desc: 'All your boards in one place. Each shows what it costs and whether it has a problem (the red light).', visual: 'projects', login: ws, soon: !openWorkspace, onClick: () => openWorkspace?.('/dashboard') },
+            { label: 'Create new project', desc: 'Start a new, empty board and begin adding parts to it, or start from one of your templates.', visual: 'create', login: 'Sign in to create a project.', soon: !openWorkspace, onClick: () => openWorkspace?.('/dashboard?new=1') },
+          ],
+        }
       ],
     },
     {
@@ -75,6 +88,21 @@ export function siteMenus(onLibrary: () => void, openWorkspace?: (to: string) =>
         {
           label: 'Your parts',
           items: [{ label: 'Custom Part Creator', desc: 'Can\'t find a part? Make your own: give it a shape, pins, a name and specs, and it is saved to your library.', visual: 'custom', login: 'Sign in to create a custom part.', soon: true }],
+        },
+      ],
+    },
+    { id: 'demo', label: 'How it works', intro: 'Watch the workspace add a part, catch the wrong rail and save a version.', groups: [], link: '#demo' },
+    {
+      id: 'resources',
+      label: 'Resources',
+      intro: 'The code behind ForgeSpec, and where to ask for help.',
+      groups: [
+        {
+          label: 'Code and help',
+          items: [
+            { label: 'GitHub repository', desc: 'All of ForgeSpec\u2019s code is public. Read it, or follow the work as it happens.', href: REPO },
+            { label: 'Report a problem', desc: 'Found a bug or have a question? Open an issue on GitHub and the team answers there.', href: `${REPO}/issues` },
+          ],
         },
       ],
     },

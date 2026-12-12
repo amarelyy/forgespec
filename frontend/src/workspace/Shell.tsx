@@ -38,9 +38,8 @@ export function Shell() {
   return (
     <div className={`ws${bare ? ' is-bare' : ''}`}>
       <header className="ws-top">
-        <Link className="ws-brand" to="/dashboard">
+        <Link className="ws-brand" to="/dashboard" aria-label="ForgeSpec, your projects">
           <LogoMark />
-          ForgeSpec
         </Link>
         {project && (
           <>

@@ -58,7 +58,7 @@ export function initMenuVisual(container: HTMLElement, kind: MenuVisualKind, red
   const std = (p: THREE.MeshStandardMaterialParameters) => keep(new THREE.MeshStandardMaterial(p));
   const M = {
     board: std({ color: 0x14213d, roughness: 0.55, metalness: 0.15 }),
-    module: std({ color: 0x1d4ed8, roughness: 0.5, metalness: 0.1 }),
+    module: std({ color: 0x2563eb, roughness: 0.5, metalness: 0.1 }),
     chip: std({ color: 0x1c1f26, roughness: 0.45 }),
     pin: std({ color: 0xc9ccd2, roughness: 0.3, metalness: 1 }),
     gold: std({ color: 0xd8ad55, roughness: 0.35, metalness: 1 }),
@@ -67,7 +67,7 @@ export function initMenuVisual(container: HTMLElement, kind: MenuVisualKind, red
   };
   const GREEN = new THREE.Color(0x10b981);
   const RED = new THREE.Color(0xef4444);
-  const BLUE = new THREE.Color(0x3b82f6);
+  const BLUE = new THREE.Color(0x2563eb);
 
   const box = (w: number, h: number, d: number, mat: THREE.Material, x = 0, y = 0, z = 0) => {
     const m = new THREE.Mesh(keep(new THREE.BoxGeometry(w, h, d)), mat);
@@ -142,7 +142,7 @@ export function initMenuVisual(container: HTMLElement, kind: MenuVisualKind, red
       root.add(g);
       return g;
     });
-    const selMat = keep(new THREE.LineBasicMaterial({ color: 0x60a5fa }));
+    const selMat = keep(new THREE.LineBasicMaterial({ color: 0x2563eb }));
     const sel = new THREE.LineSegments(keep(new THREE.EdgesGeometry(keep(new THREE.PlaneGeometry(2.25, 1.7)))), selMat);
     sel.rotation.x = -Math.PI / 2;
     root.add(sel);
@@ -163,10 +163,10 @@ export function initMenuVisual(container: HTMLElement, kind: MenuVisualKind, red
     };
   } else if (kind === 'create') {
     const plus = new THREE.Group();
-    const plusMat = keep(new THREE.MeshBasicMaterial({ color: 0x3b82f6, transparent: true }));
+    const plusMat = keep(new THREE.MeshBasicMaterial({ color: 0x2563eb, transparent: true }));
     plus.add(box(0.9, 0.06, 0.18, plusMat), box(0.18, 0.06, 0.9, plusMat));
     root.add(plus);
-    const outlineMat = keep(new THREE.LineDashedMaterial({ color: 0x60a5fa, dashSize: 0.18, gapSize: 0.12, transparent: true }));
+    const outlineMat = keep(new THREE.LineDashedMaterial({ color: 0x2563eb, dashSize: 0.18, gapSize: 0.12, transparent: true }));
     const outline = new THREE.LineSegments(keep(new THREE.EdgesGeometry(keep(new THREE.PlaneGeometry(3.6, 2.4)))), outlineMat);
     outline.computeLineDistances();
     outline.rotation.x = -Math.PI / 2;
@@ -319,7 +319,7 @@ export function initMenuVisual(container: HTMLElement, kind: MenuVisualKind, red
       root.add(led.mesh);
       return { x, ok, mat, led };
     });
-    const scanMat = keep(new THREE.MeshBasicMaterial({ color: 0x60a5fa, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }));
+    const scanMat = keep(new THREE.MeshBasicMaterial({ color: 0x2563eb, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }));
     const scan = new THREE.Mesh(keep(new THREE.PlaneGeometry(3.0, 0.9)), scanMat);
     scan.rotation.y = Math.PI / 2;
     root.add(scan);
@@ -351,7 +351,7 @@ export function initMenuVisual(container: HTMLElement, kind: MenuVisualKind, red
     const pl = decal('line-follower-bot', 2.2, 0.28);
     pl.mesh.position.set(-1.1, T + 0.002, -1.35);
     root.add(pl.mesh);
-    const slotMat = keep(new THREE.LineBasicMaterial({ color: 0x60a5fa, transparent: true, opacity: 0.9 }));
+    const slotMat = keep(new THREE.LineBasicMaterial({ color: 0x2563eb, transparent: true, opacity: 0.9 }));
     const slot = new THREE.LineSegments(keep(new THREE.EdgesGeometry(keep(new THREE.PlaneGeometry(2.0, 1.5)))), slotMat);
     slot.rotation.x = -Math.PI / 2;
     slot.position.set(1.15, T + 0.003, 0.05);
@@ -476,7 +476,7 @@ export function initMenuVisual(container: HTMLElement, kind: MenuVisualKind, red
     const W = 1.5;
     const H = 0.36;
     const Dp = 1.0;
-    const outlineMat = keep(new THREE.LineDashedMaterial({ color: 0x60a5fa, dashSize: 0.1, gapSize: 0.07, transparent: true }));
+    const outlineMat = keep(new THREE.LineDashedMaterial({ color: 0x2563eb, dashSize: 0.1, gapSize: 0.07, transparent: true }));
     const outline = new THREE.LineSegments(keep(new THREE.EdgesGeometry(keep(new THREE.BoxGeometry(W, H, Dp)))), outlineMat);
     outline.computeLineDistances();
     outline.position.set(0, T + H / 2, -0.15);
