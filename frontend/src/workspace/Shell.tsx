@@ -15,7 +15,6 @@ type Item = [to: string, label: string, icon: WsIconName];
 const PROJECT: Item[] = [
   ['bom', 'BOM', 'bom'],
   ['history', 'History', 'history'],
-  ['compatibility', 'Checks', 'compatibility'],
   ['sub-assemblies', 'Sub-asm', 'sub'],
   ['export', 'Export', 'export'],
 ];
@@ -29,6 +28,7 @@ export function Shell() {
   const { find, path } = useProjects();
   const project = find(useMatch('/projects/:slug/*')?.params.slug);
   const projectId = project?.id;
+  const onChecks = !!useMatch('/projects/:slug/compatibility'); // the same page as Rules
   const bare = !!useMatch('/settings'); // Profile settings is a plain page: no sidebar
   const [actions, setActions] = useState<HTMLElement | null>(null);
 
@@ -50,6 +50,10 @@ export function Shell() {
           </>
         )}
         <div className="ws-actions" ref={setActions} />
+        <Link className="ws-about" to="/" title="What ForgeSpec is and how it works">
+          <WsIcon name="info" />
+          <span>Get to know us</span>
+        </Link>
         <NotificationBell />
         <UserMenu projectPath={project ? path(project) : undefined} />
       </header>
@@ -63,7 +67,7 @@ export function Shell() {
           </Link>
         )}
         {items.map(([to, label, icon], i) => (
-          <NavLink key={to} to={`${base}/${to}`} className={({ isActive }) => `ws-nav${isActive ? ' is-on' : ''}${projectId && i === PROJECT.length ? ' is-split' : ''}`}>
+          <NavLink key={to} to={`${base}/${to}`} className={({ isActive }) => `ws-nav${isActive || (to === 'rules' && onChecks) ? ' is-on' : ''}${projectId && i === PROJECT.length ? ' is-split' : ''}`}>
             <WsIcon name={icon} />
             {label}
           </NavLink>

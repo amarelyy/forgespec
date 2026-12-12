@@ -6,7 +6,7 @@ import { Modal } from './Modal';
 import { Notifications } from './Settings';
 
 /** A small dropdown: closes on a click outside it or on Escape. */
-function usePopover() {
+export function usePopover() {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -31,8 +31,12 @@ export function NotificationBell() {
   const pop = usePopover();
   const [unread, setUnread] = useState(0);
 
+  // Check now and every minute, so an invitation shows up without a reload.
   useEffect(() => {
-    api.notifications.list({ limit: 50 }).then((xs) => setUnread(xs.filter((n) => !n.read).length), () => undefined);
+    const check = () => api.notifications.list({ limit: 50 }).then((xs) => setUnread(xs.filter((n) => !n.read).length), () => undefined);
+    check();
+    const t = setInterval(check, 60_000);
+    return () => clearInterval(t);
   }, [api]);
 
   return (

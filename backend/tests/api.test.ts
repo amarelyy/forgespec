@@ -85,6 +85,53 @@ describe('ForgeSpec API: user stories end to end', () => {
     });
     expect(rule.status).toBe(201);
     expect(rule.body.report.warnings[0].rule_name).toBe('MCU needs 2A headroom');
+    expect(rule.body.rule.category).toBe('custom');
+    const grouped = await c.post(`/projects/${p.id}/rules/custom`).send({ name: 'Mass limit', category: ' Aerodynamics ', severity: 'error', kind: 'single', formula: 'a.quantity <= 99' });
+    expect(grouped.body.rule.category).toBe('Aerodynamics');
+    const listed = (await c.get(`/projects/${p.id}/rules`)).body;
+    expect(listed.custom.map((r: { category: string }) => r.category)).toContain('Aerodynamics');
+    expect(listed.prebuilt.map((r: { category: string }) => r.category)).toContain('thermal');
+  });
+
+  it('rule library: rules made in the main menu are off until ticked for a project', async () => {
+    const { signup, as } = await testApp();
+    const u = await signup();
+    const c = as(u.token);
+    const a = (await c.post('/projects').send({ name: 'Plane' })).body.project;
+    const b = (await c.post('/projects').send({ name: 'Boat' })).body.project;
+    await c.post(`/projects/${a.id}/components`).send({ mpn: 'SG90' });
+
+    const made = await c.post('/rules').send({ name: 'Lots of parts', category: 'Aerodynamics', severity: 'warning', kind: 'single', formula: 'a.quantity >= 5' });
+    expect(made.status).toBe(201);
+    const id = made.body.rule.id;
+    let lib = (await c.get('/rules/library')).body.rules;
+    expect(lib.find((r: any) => r.id === id).project_ids).toEqual([]);
+    expect(lib.find((r: any) => r.builtin).project_ids.sort()).toEqual([a.id, b.id].sort()); // built-in rules are on everywhere
+
+    // Not used yet, so it finds nothing on the board.
+    expect((await c.get(`/projects/${a.id}/compatibility/report`)).body.warnings.some((w: any) => w.rule_id === id)).toBe(false);
+    const on = await c.put(`/projects/${a.id}/rules/${id}/active`).send({ active: true });
+    expect(on.status).toBe(200);
+    expect(on.body.report.warnings.some((w: any) => w.rule_id === id)).toBe(true);
+    lib = (await c.get('/rules/library')).body.rules;
+    expect(lib.find((r: any) => r.id === id).project_ids).toEqual([a.id]);
+    expect((await c.get(`/projects/${a.id}/rules`)).body.custom.find((r: any) => r.id === id).active).toBe(true);
+    expect((await c.get(`/projects/${b.id}/rules`)).body.custom.find((r: any) => r.id === id).active).toBe(false);
+
+    // A built-in rule can be switched off for one project.
+    const builtin = lib.find((r: any) => r.builtin).id;
+    await c.put(`/projects/${b.id}/rules/${builtin}/active`).send({ active: false });
+    expect((await c.get('/rules/library')).body.rules.find((r: any) => r.id === builtin).project_ids).toEqual([a.id]);
+
+    // A rule made inside a project is on there and is in the library too.
+    const local = (await c.post(`/projects/${b.id}/rules/custom`).send({ name: 'Boat only', severity: 'warning', kind: 'single', formula: 'a.quantity >= 1' })).body.rule;
+    expect((await c.get('/rules/library')).body.rules.find((r: any) => r.id === local.id).project_ids).toEqual([b.id]);
+
+    // Only the maker can delete; deleting checks the boards again.
+    const other = await signup('Other');
+    expect((await as(other.token).delete(`/rules/${id}`)).status).toBe(403);
+    expect((await c.delete(`/rules/${id}`)).status).toBe(204);
+    expect((await c.get(`/projects/${a.id}/compatibility/report`)).body.warnings.some((w: any) => w.rule_id === id)).toBe(false);
   });
 
   it('US-07: commits, history and diff including the uncommitted working copy', async () => {
@@ -168,6 +215,81 @@ describe('ForgeSpec API: user stories end to end', () => {
     expect((await c.patch(`/projects/${p.id}/components/${esp.body.item.id}`).send({ extra_rails: [] })).body.summary.errors).toBe(0);
     const both = await c.patch(`/projects/${p.id}/components/${esp.body.item.id}`).send({ rail: '5V', extra_rails: ['5V', '3V3'] });
     expect(both.body.summary.errors).toBe(1);
+  });
+
+  it('collaboration: find people, invite them, accept or decline from the notification, with an email', async () => {
+    const { signup, as, mailer } = await testApp();
+    const owner = await signup('Owner');
+    const friend = await signup('Friend');
+    const other = await signup('Other');
+    const o = as(owner.token);
+    const f = as(friend.token);
+    const p = (await o.post('/projects').send({ name: 'Shared' })).body.project;
+
+    // Search existing accounts by name or by email; not yourself; at least two characters; admins only.
+    expect((await o.get(`/projects/${p.id}/collaborator-search?q=frie`)).body.users.map((u: any) => u.email)).toEqual([friend.email]);
+    expect((await o.get(`/projects/${p.id}/collaborator-search?q=${other.email.slice(0, 7)}`)).body.users.map((u: any) => u.id)).toEqual([other.id]);
+    expect((await o.get(`/projects/${p.id}/collaborator-search?q=owner`)).body.users).toEqual([]);
+    expect((await o.get(`/projects/${p.id}/collaborator-search?q=f`)).status).toBe(422);
+    expect((await f.get(`/projects/${p.id}/collaborator-search?q=other`)).status).toBe(404);
+
+    // Inviting adds nobody yet, but the invitee gets a notification and an email.
+    const sent = await o.post(`/projects/${p.id}/invitations`).send({ user_id: friend.id, role: 'editor' });
+    expect(sent.status).toBe(201);
+    expect((await f.get(`/projects/${p.id}`)).status).toBe(404);
+    expect((await o.post(`/projects/${p.id}/invitations`).send({ user_id: friend.id, role: 'viewer' })).body.error.code).toBe('ALREADY_INVITED');
+    expect((await o.get(`/projects/${p.id}/collaborator-search?q=frie`)).body.users[0].state).toBe('invited');
+    const note = (await f.get('/notifications')).body.notifications.find((n: any) => n.type === 'invitation');
+    expect(note).toMatchObject({ invitation_id: sent.body.invitation.id, invitation_status: 'pending', invitation_role: 'editor' });
+    expect(mailer.sent.some((m) => m.to === friend.email && /invited you to Shared/.test(m.subject))).toBe(true);
+
+    // Accepting makes them a member with that role, closes the invitation and tells the inviter.
+    expect((await as(other.token).post(`/invitations/${sent.body.invitation.id}/accept`)).status).toBe(404);
+    const accepted = await f.post(`/invitations/${sent.body.invitation.id}/accept`);
+    expect(accepted.status).toBe(200);
+    expect((await f.get(`/projects/${p.id}`)).body.project.role).toBe('editor');
+    expect((await f.post(`/invitations/${sent.body.invitation.id}/accept`)).status).toBe(409);
+    expect((await f.get('/notifications')).body.notifications.find((n: any) => n.type === 'invitation')).toMatchObject({ invitation_status: 'accepted', read: true });
+    expect((await o.get('/notifications')).body.notifications.some((n: any) => n.type === 'invitation_accepted')).toBe(true);
+    expect((await o.get(`/projects/${p.id}/collaborator-search?q=frie`)).body.users[0].state).toBe('member');
+
+    // Declining adds nobody, tells the inviter, and the invitation can be sent again.
+    const second = await o.post(`/projects/${p.id}/invitations`).send({ user_id: other.id, role: 'viewer' });
+    expect((await as(other.token).post(`/invitations/${second.body.invitation.id}/decline`)).status).toBe(200);
+    expect((await as(other.token).get(`/projects/${p.id}`)).status).toBe(404);
+    expect((await o.get('/notifications')).body.notifications.some((n: any) => n.type === 'invitation_declined')).toBe(true);
+    const third = await o.post(`/projects/${p.id}/invitations`).send({ user_id: other.id, role: 'viewer' });
+    expect(third.status).toBe(201);
+    expect((await o.get(`/projects/${p.id}/invitations`)).body.invitations.map((i: any) => i.email)).toEqual([other.email]);
+    expect((await o.delete(`/projects/${p.id}/invitations/${third.body.invitation.id}`)).status).toBe(204);
+    expect((await as(other.token).post(`/invitations/${third.body.invitation.id}/accept`)).status).toBe(409);
+  });
+
+  it('a sub-assembly brings its parts and its wiring into another project', async () => {
+    const { signup, as } = await testApp();
+    const c = as((await signup()).token);
+    const a = (await c.post('/projects').send({ name: 'Source' })).body.project;
+    const b = (await c.post('/projects').send({ name: 'Target' })).body.project;
+    const reg = (await c.post(`/projects/${a.id}/components`).send({ mpn: 'L7805CV', rail: '5V', designator: 'U1' })).body.item;
+    const sensor = (await c.post(`/projects/${a.id}/components`).send({ mpn: 'HC-SR04', rail: '5V', designator: 'U2' })).body.item;
+    await c.patch(`/projects/${a.id}/components/${sensor.id}`).send({ extra_rails: ['VCC2'] });
+
+    const saved = await c.post(`/projects/${a.id}/sub-assemblies`).send({
+      name: 'Power + ranger',
+      item_ids: [reg.id, sensor.id],
+      layout: { positions: { [reg.id]: { x: 10, y: 20 } }, links: [[reg.id, sensor.id], [reg.id, 'gone']], rails: { '5V': { x: 0, y: 0, width: 500 } } },
+    });
+    expect(saved.status).toBe(201);
+    expect((await c.get('/sub-assemblies')).body.sub_assemblies[0].preview).toEqual([{ designator: 'U1', mpn: 'L7805CV', rail: '5V' }, { designator: 'U2', mpn: 'HC-SR04', rail: '5V' }]);
+
+    const imported = await c.post(`/projects/${b.id}/sub-assemblies/${saved.body.sub_assembly_id}/import`);
+    expect(imported.status).toBe(201);
+    expect(imported.body.created_ids).toHaveLength(2);
+    // The layout counts by position, so the app can map it onto the new lines; a link to a part outside the group is dropped.
+    expect(imported.body.layout).toMatchObject({ positions: { '0': { x: 10, y: 20 } }, links: [[0, 1]], rails: { '5V': { x: 0, y: 0, width: 500 } } });
+    const items = (await c.get(`/projects/${b.id}/components`)).body.items;
+    expect(items.map((i: any) => i.id).sort()).toEqual([...imported.body.created_ids].sort());
+    expect(items.find((i: any) => i.designator === 'U2')).toMatchObject({ rail: '5V', extra_rails: ['VCC2'] });
   });
 
   it('US-10: roles are enforced, last admin protected, non-members see 404', async () => {
@@ -359,7 +481,9 @@ describe('ForgeSpec API: user stories end to end', () => {
     const parsed = await api.post('/api/v1/components/parse').send({ raw: '100mA', attribute: 'current_max' });
     expect(parsed.body).toMatchObject({ value: 0.1, unit: 'A', status: 'ok' });
     expect((await as(u.token).get('/rules/attributes')).body.attributes.length).toBeGreaterThan(10);
-    expect((await as(u.token).get('/rules/prebuilt')).body.rules.length).toBe(5);
+    const prebuilt = (await as(u.token).get('/rules/prebuilt')).body.rules;
+    expect(prebuilt.length).toBe(8);
+    expect(prebuilt.map((r: any) => r.category).sort()).toEqual(['current', 'current', 'physical', 'physical', 'thermal', 'voltage', 'voltage', 'voltage']);
   });
 });
 

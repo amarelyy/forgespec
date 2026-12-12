@@ -9,7 +9,10 @@ import { Library } from './Library';
 import { ProjectGate, ProjectsProvider } from './projects';
 import { Settings } from './Settings';
 import { Shell } from './Shell';
-import { Soon } from './Soon';
+import { History } from './History';
+import { SubAssemblies } from './SubAssemblies';
+import { Compatibility } from './Compatibility';
+import { ExportPage } from './ExportPage';
 import { Workspace } from './Workspace';
 import '@xyflow/react/dist/style.css';
 import './workspace.css';
@@ -46,17 +49,17 @@ export default function WorkspaceRoutes() {
         <Route element={<Shell />}>
           <Route path="dashboard" element={<Dashboard />} />
           <Route path="library/*" element={<Library />} />
-          <Route path="rules" element={<Soon page="rules" />} />
+          <Route path="rules" element={<Compatibility />} />
           <Route path="settings" element={<Settings />} />
           <Route path="projects/:slug" element={<ProjectGate />}>
             <Route index element={<Navigate to="bom" replace />} />
             <Route path="bom" element={<Workspace />} />
-            <Route path="history" element={<Soon page="history" />} />
-            <Route path="compatibility" element={<Soon page="compatibility" />} />
-            <Route path="sub-assemblies" element={<Soon page="sub-assemblies" />} />
-            <Route path="export" element={<Soon page="export" />} />
+            <Route path="history" element={<History />} />
+            <Route path="compatibility" element={<Compatibility />} />
+            <Route path="sub-assemblies" element={<SubAssemblies />} />
+            <Route path="export" element={<ExportPage />} />
             <Route path="library/*" element={<Library />} />
-            <Route path="rules" element={<Soon page="rules" />} />
+            <Route path="rules" element={<Compatibility />} />
             <Route path="settings" element={<Settings />} />
           </Route>
           <Route path="*" element={<Navigate to="/dashboard" replace />} />

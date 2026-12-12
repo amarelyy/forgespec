@@ -16,6 +16,8 @@ export interface RuleDef {
   id: string;
   name: string;
   description?: string;
+  /** What the rule is about, e.g. voltage or physical fit. The Rules page groups by it. */
+  category?: string;
   severity: Severity;
   kind: RuleKind;
   /** Filter on the anchor item `a`. Empty = every item. */

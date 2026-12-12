@@ -69,14 +69,18 @@ interface TemplateItem {
 
 type TemplateRule = Pick<RuleRow, 'name' | 'description' | 'severity' | 'kind' | 'applies_a' | 'applies_b' | 'formula' | 'enabled'>;
 
-export async function insertItems(q: Queryable, projectId: string, items: TemplateItem[]) {
+export async function insertItems(q: Queryable, projectId: string, items: TemplateItem[]): Promise<string[]> {
+  const ids: string[] = [];
   for (const i of items) {
+    const id = newId();
+    ids.push(id);
     await q.query(
       `insert into bom_items (id, project_id, component_id, quantity, unit_price, supplier_url, designator, rail, extra_rails, notes, spec_overrides)
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11::jsonb)`,
-      [newId(), projectId, i.component_id, i.quantity, i.unit_price, i.supplier_url, i.designator, i.rail, json(i.extra_rails ?? []), i.notes, json(i.spec_overrides ?? {})],
+      [id, projectId, i.component_id, i.quantity, i.unit_price, i.supplier_url, i.designator, i.rail, json(i.extra_rails ?? []), i.notes, json(i.spec_overrides ?? {})],
     );
   }
+  return ids;
 }
 
 export async function createProject(

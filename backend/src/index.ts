@@ -8,7 +8,7 @@ import { ensureAdminUser } from './modules/auth/admin';
 import { newPassword } from './modules/auth/credentials';
 import { DistributorAdapter } from './modules/distributor/adapter';
 import { purgeExpiredExports } from './modules/export/service';
-import { ConsoleMailer } from './modules/notifications/mailer';
+import { ConsoleMailer, SmtpMailer } from './modules/notifications/mailer';
 import { LocalStorage } from './storage/storage';
 
 async function main() {
@@ -25,8 +25,10 @@ async function main() {
     db,
     distributor: new DistributorAdapter(db, createProvider(config.distributor)),
     storage: new LocalStorage(config.storageDir),
-    mailer: new ConsoleMailer(),
+    mailer: config.smtp ? new SmtpMailer(config.smtp) : new ConsoleMailer(),
   };
+
+  console.log(config.smtp ? `Email: sending through ${config.smtp.host}` : 'Email: not set up, messages are only logged (set SMTP_HOST to send for real)');
 
   const server = createApp(ctx).listen(config.port, () => {
     console.log(`ForgeSpec API on :${config.port} (distributor: ${ctx.distributor.providerName})`);

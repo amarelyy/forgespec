@@ -24,3 +24,12 @@ export function useStored<T>(key: string, fallback: T): [T, Dispatch<SetStateAct
     setState((old) => ({ key: old.key, value: typeof next === 'function' ? (next as (v: T) => T)(old.value) : next }));
   return [state.value, set];
 }
+
+/** Change a stored value without a component showing it, e.g. to prepare another project's board before opening it. */
+export function updateStored<T>(key: string, fallback: T, change: (old: T) => T): void {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(change(read(key, fallback))));
+  } catch {
+    // Storage full or blocked: the board will simply lay the parts out by itself.
+  }
+}
